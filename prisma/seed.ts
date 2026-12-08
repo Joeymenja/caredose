@@ -12,6 +12,7 @@ const daysAgo = (d: number, h = 0) => new Date(now.getTime() - d * 86400000 - h 
 
 async function main() {
   for (const m of [
+    db.formSubmission, db.formTemplate, db.message, db.threadMember, db.messageThread, db.calendarEvent, db.staffShift, db.document,
     db.auditLog, db.leavePassMed, db.leavePass, db.orderAck, db.trainingRecord, db.adlEntry, db.carePlanItem, db.assessment, db.vitalSign, db.incident,
     db.shiftCountLine, db.shiftCount, db.inventoryEvent, db.administration, db.shiftNote, db.medOrder, db.resident, db.userHome, db.home, db.user,
   ] as unknown as { deleteMany: () => Promise<unknown> }[]) await m.deleteMany();
@@ -359,6 +360,79 @@ async function main() {
       await db.vitalSign.create({ data: { residentId: r.id, userId: dana.id, takenAt: daysAgo(d), bpSys: 110 + ((d * 7) % 22), bpDia: 70 + ((d * 3) % 12), pulse: 66 + ((d * 5) % 18), temp: Math.round((97.7 + (d % 4) * 0.2) * 10) / 10, spo2: 96 + (d % 3), resp: 16, weight: Math.round((w + gain + ((d % 5) - 2) * 0.4) * 10) / 10, note: "Weekly vitals" } });
     }
   }
+
+
+  // ---------- Documents (tiny placeholder PDFs; demo data only) ----------
+  const pdf = (text: string) => Buffer.from(`%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n4 0 obj<</Length ${text.length + 40}>>stream\nBT /F1 18 Tf 72 700 Td (${text}) Tj ET\nendstream endobj\n5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF`);
+  const doc = (who: { residentId?: string; staffId?: string }, title: string, category: string, signedDaysAgo: number, expiresInDays: number | null = null) => {
+    const data = pdf(`DEMO ONLY - ${title}`);
+    return db.document.create({ data: { ...who, title, category, fileName: `${title.toLowerCase().replace(/\W+/g, "-")}.pdf`, mimeType: "application/pdf", size: data.length, data, signedOn: daysAgo(signedDaysAgo), expiresAt: expiresInDays === null ? null : daysAgo(-expiresInDays), uploadedById: dana.id, uploadedAt: daysAgo(signedDaysAgo) } });
+  };
+  for (const r of [jaylen, maria, derek, aaliyah, trevor, sofia]) {
+    await doc({ residentId: r.id }, "General consent to treatment", "CONSENT", 40, r.id === maria.id ? 9 : 325);
+    await doc({ residentId: r.id }, "Residency agreement", "AGREEMENT", 40);
+    if (r.id !== derek.id) await doc({ residentId: r.id }, "AHCCCS insurance card", "INSURANCE", 40);
+    if (r.id !== sofia.id) await doc({ residentId: r.id }, "State ID", "ID", 40);
+  }
+  await doc({ residentId: trevor.id }, "Guardianship letters", "MEDICAL", 290);
+  await doc({ residentId: derek.id }, "Buprenorphine prescription", "PRESCRIPTION", 23);
+  await doc({ staffId: tasha.id }, "CPR and first aid card", "CERTIFICATE", 700, 21);
+  await doc({ staffId: tasha.id }, "Fingerprint clearance card", "CERTIFICATE", 400, 1800);
+  await doc({ staffId: marcus.id }, "TB test result", "MEDICAL", 340, 25);
+
+  // ---------- Messages ----------
+  const thread = await db.messageThread.create({ data: { subject: "Trevor's clozapine blood draw", residentId: trevor.id, lastAt: daysAgo(0, 2), createdAt: daysAgo(0, 5) } });
+  await db.threadMember.createMany({ data: [{ threadId: thread.id, userId: dana.id, lastReadAt: daysAgo(0, 2) }, { threadId: thread.id, userId: tasha.id, lastReadAt: daysAgo(0, 4) }, { threadId: thread.id, userId: marcus.id, lastReadAt: daysAgo(0, 4) }] });
+  await db.message.createMany({ data: [
+    { threadId: thread.id, fromId: dana.id, body: "Lab called: Trevor's ANC draw moved to Dec 18 at 9 AM. Please keep him fasting after midnight and give his morning meds after the draw.", createdAt: daysAgo(0, 5) },
+    { threadId: thread.id, fromId: marcus.id, body: "Got it. I'll put it on the calendar and tell night staff.", createdAt: daysAgo(0, 4) },
+    { threadId: thread.id, fromId: dana.id, body: "Thanks. Tasha, can you confirm the van is free that morning?", createdAt: daysAgo(0, 2) },
+  ] });
+  const t2 = await db.messageThread.create({ data: { subject: "Pharmacy delivery", lastAt: daysAgo(1), createdAt: daysAgo(1) } });
+  await db.threadMember.createMany({ data: [{ threadId: t2.id, userId: tasha.id, lastReadAt: daysAgo(1) }, { threadId: t2.id, userId: dana.id, lastReadAt: daysAgo(1) }] });
+  await db.message.create({ data: { threadId: t2.id, fromId: tasha.id, body: "Sonoran is delivering tomorrow between 9 and 11. Maria's levothyroxine and Trevor's docusate are on it.", createdAt: daysAgo(1) } });
+
+  // ---------- Calendar ----------
+  const at = (dayOffset: number, h: number, m = 0) => { const d = new Date(now); d.setDate(d.getDate() + dayOffset); d.setHours(h, m, 0, 0); return d; };
+  const ev = (data: { residentId?: string; kind: string; title: string; startsAt: Date; endsAt?: Date; location?: string; transport?: string; notes?: string }) => db.calendarEvent.create({ data: { homeId: willow.id, createdById: tasha.id, ...data } });
+  await ev({ residentId: maria.id, kind: "APPOINTMENT", title: "Psychiatry follow-up", startsAt: at(0, 15, 30), endsAt: at(0, 16, 30), location: "Dr. Patel's office", transport: "Van, Marcus drives", notes: "Bring her med list and the quetiapine change." });
+  await ev({ residentId: jaylen.id, kind: "APPOINTMENT", title: "Paliperidone injection", startsAt: at(2, 10, 30), location: "Community clinic", transport: "Van reserved" });
+  await ev({ residentId: trevor.id, kind: "APPOINTMENT", title: "Clozapine blood draw (ANC)", startsAt: at(10, 9), location: "Sonora Quest lab", notes: "Fasting after midnight. Morning meds after the draw." });
+  for (let d = -3; d <= 7; d++) {
+    await ev({ kind: "GROUP", title: "Coping skills group", startsAt: at(d, 10), endsAt: at(d, 11), location: "Living room" });
+    if (d % 2 === 0) await ev({ kind: "ACTIVITY", title: "Walk to the park", startsAt: at(d, 18), endsAt: at(d, 19) });
+  }
+  await ev({ kind: "OUTING", title: "Grocery trip", startsAt: at(3, 13), endsAt: at(3, 15), transport: "Van, Kim drives" });
+
+  // ---------- Staff schedule ----------
+  const addShift = (userId: string, dayOffset: number, h: number, hours: number, note = "") => db.staffShift.create({ data: { homeId: willow.id, userId, startsAt: at(dayOffset, h), endsAt: new Date(at(dayOffset, h).getTime() + hours * 3600000), note, createdById: dana.id } });
+  for (let d = -3; d <= 7; d++) {
+    await addShift(d % 2 === 0 ? tasha.id : kim.id, d, 7, 12);
+    await addShift(d % 2 === 0 ? marcus.id : newbie.id, d, 19, 12);
+  }
+
+  // ---------- Forms ----------
+  const fridge = await db.formTemplate.create({ data: { name: "Med fridge temperature log", appliesTo: "HOUSE", description: "Every morning. Safe range is 36 to 46 °F.", createdById: dana.id, fields: JSON.stringify([
+    { id: "temp", label: "Fridge temperature (°F)", type: "number", required: true },
+    { id: "range", label: "Is it between 36 and 46 °F?", type: "yesno", required: true },
+    { id: "action", label: "If not, what did you do?", type: "long" },
+    { id: "sig", label: "Signature", type: "signature", required: true },
+  ]) } });
+  const room = await db.formTemplate.create({ data: { name: "Weekly room check", appliesTo: "RESIDENT", description: "Sundays, with the resident present.", createdById: dana.id, fields: JSON.stringify([
+    { id: "found", label: "Anything found?", type: "check", options: ["Nothing", "Loose pills", "Medication not on their list", "Sharps", "Lighter or matches", "Food going bad"] },
+    { id: "clean", label: "Room is clean and safe", type: "yesno", required: true },
+    { id: "notes", label: "Notes", type: "long" },
+    { id: "sig", label: "Signature", type: "signature", required: true },
+  ]) } });
+  await db.formTemplate.create({ data: { name: "Fire drill", appliesTo: "HOUSE", description: "Once a month, at a different time of day each time.", createdById: dana.id, fields: JSON.stringify([
+    { id: "time", label: "Time the alarm started", type: "time", required: true },
+    { id: "secs", label: "Seconds until everyone was out", type: "number", required: true },
+    { id: "who", label: "Residents who needed help", type: "text" },
+    { id: "issues", label: "Problems to fix", type: "long" },
+    { id: "sig", label: "Signature", type: "signature", required: true },
+  ]) } });
+  for (let d = 6; d >= 1; d--) await db.formSubmission.create({ data: { templateId: fridge.id, homeId: willow.id, data: JSON.stringify({ temp: String(38 + (d % 4)), range: "yes", action: "", sig: "Tasha Greene" }), submittedById: tasha.id, submittedAt: daysAgo(d, -1) } });
+  for (const r of [jaylen, trevor, aaliyah]) await db.formSubmission.create({ data: { templateId: room.id, homeId: willow.id, residentId: r.id, data: JSON.stringify({ found: r.id === jaylen.id ? ["Food going bad"] : ["Nothing"], clean: "yes", notes: r.id === jaylen.id ? "Old takeout thrown out with him." : "", sig: "Marcus Bell" }), submittedById: marcus.id, submittedAt: daysAgo(2) } });
 
   await db.auditLog.create({ data: { userId: admin.id, action: "SEED", entity: "System", details: JSON.stringify({ note: "Demo data loaded" }) } });
   console.log(`Seeded 3 homes, ${weights.length} residents, ${created.length} orders.`);

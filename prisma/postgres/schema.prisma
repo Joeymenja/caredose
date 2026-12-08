@@ -55,6 +55,16 @@ model User {
   adlEntries      AdlEntry[]
   incidentsFiled  Incident[]       @relation("IncidentBy")
   incidentsClosed Incident[]       @relation("IncidentClosedBy")
+  docsUploaded    Document[]       @relation("DocUploadedBy")
+  docsArchived    Document[]       @relation("DocArchivedBy")
+  staffFiles      Document[]       @relation("StaffFile")
+  threads         ThreadMember[]
+  messagesSent    Message[]
+  eventsCreated   CalendarEvent[]
+  shifts          StaffShift[]     @relation("ShiftOf")
+  shiftsCreated   StaffShift[]     @relation("ShiftBy")
+  formsCreated    FormTemplate[]
+  formsSubmitted  FormSubmission[]
 }
 
 // A licensed home or facility. One company can run many homes of different types.
@@ -73,6 +83,9 @@ model Home {
   residents Resident[]
   staff     UserHome[]
   counts    ShiftCount[]
+  events    CalendarEvent[]
+  shifts    StaffShift[]
+  forms     FormSubmission[]
 }
 
 model UserHome {
@@ -181,6 +194,10 @@ model Resident {
   adlEntries      AdlEntry[]
   incidents       Incident[]
   passes          LeavePass[]
+  documents       Document[]
+  threads         MessageThread[]
+  events          CalendarEvent[]
+  forms           FormSubmission[]
 }
 
 model MedOrder {
@@ -446,4 +463,137 @@ model Incident {
   userId             String
   user               User      @relation("IncidentBy", fields: [userId], references: [id])
   createdAt          DateTime  @default(now())
+}
+
+// A file in a resident's or staff member's record: consents, agreements,
+// prescriptions, IDs, certificates. Archived, never deleted.
+// Files are stored in the database for now; move to encrypted object storage (S3 with a BAA) for production.
+model Document {
+  id           String    @id @default(cuid())
+  residentId   String?
+  resident     Resident? @relation(fields: [residentId], references: [id])
+  staffId      String?
+  staff        User?     @relation("StaffFile", fields: [staffId], references: [id])
+  title        String
+  category     String // CONSENT | AGREEMENT | PRESCRIPTION | ID | INSURANCE | MEDICAL | CERTIFICATE | OTHER
+  fileName     String
+  mimeType     String
+  size         Int
+  data         Bytes
+  signedOn     DateTime?
+  expiresAt    DateTime?
+  note         String    @default("")
+  uploadedById String
+  uploadedBy   User      @relation("DocUploadedBy", fields: [uploadedById], references: [id])
+  uploadedAt   DateTime  @default(now())
+  archivedAt   DateTime?
+  archivedById String?
+  archivedBy   User?     @relation("DocArchivedBy", fields: [archivedById], references: [id])
+
+  @@index([residentId])
+  @@index([staffId])
+}
+
+// Secure staff messages. A thread can be about one resident.
+model MessageThread {
+  id         String         @id @default(cuid())
+  subject    String
+  residentId String?
+  resident   Resident?      @relation(fields: [residentId], references: [id])
+  createdAt  DateTime       @default(now())
+  lastAt     DateTime       @default(now())
+  members    ThreadMember[]
+  messages   Message[]
+}
+
+model ThreadMember {
+  id         String        @id @default(cuid())
+  threadId   String
+  thread     MessageThread @relation(fields: [threadId], references: [id])
+  userId     String
+  user       User          @relation(fields: [userId], references: [id])
+  lastReadAt DateTime?
+
+  @@unique([threadId, userId])
+}
+
+model Message {
+  id        String        @id @default(cuid())
+  threadId  String
+  thread    MessageThread @relation(fields: [threadId], references: [id])
+  fromId    String
+  from      User          @relation(fields: [fromId], references: [id])
+  body      String
+  createdAt DateTime      @default(now())
+
+  @@index([threadId, createdAt])
+}
+
+// House calendar: activities, appointments, outings. Appointments can be for one resident.
+model CalendarEvent {
+  id          String    @id @default(cuid())
+  homeId      String
+  home        Home      @relation(fields: [homeId], references: [id])
+  residentId  String?
+  resident    Resident? @relation(fields: [residentId], references: [id])
+  kind        String // ACTIVITY | APPOINTMENT | OUTING | GROUP | OTHER
+  title       String
+  startsAt    DateTime
+  endsAt      DateTime?
+  location    String    @default("")
+  transport   String    @default("") // who drives, which van
+  notes       String    @default("")
+  createdById String
+  createdBy   User      @relation(fields: [createdById], references: [id])
+  createdAt   DateTime  @default(now())
+  cancelledAt DateTime?
+
+  @@index([homeId, startsAt])
+}
+
+// Who is scheduled to work. The med pass itself never depends on this:
+// anyone signed in can pass meds at any time.
+model StaffShift {
+  id          String    @id @default(cuid())
+  homeId      String
+  home        Home      @relation(fields: [homeId], references: [id])
+  userId      String
+  user        User      @relation("ShiftOf", fields: [userId], references: [id])
+  startsAt    DateTime
+  endsAt      DateTime
+  note        String    @default("")
+  createdById String
+  createdBy   User      @relation("ShiftBy", fields: [createdById], references: [id])
+  createdAt   DateTime  @default(now())
+  cancelledAt DateTime?
+
+  @@index([homeId, startsAt])
+}
+
+// A house's own forms (state or internal), built in the app.
+model FormTemplate {
+  id          String           @id @default(cuid())
+  name        String
+  description String           @default("")
+  appliesTo   String           @default("RESIDENT") // RESIDENT | HOUSE
+  fields      String // JSON: [{ id, label, type: text|long|number|date|yesno|choice|check|signature, options?, required? }]
+  active      Boolean          @default(true)
+  createdById String
+  createdBy   User             @relation(fields: [createdById], references: [id])
+  createdAt   DateTime         @default(now())
+  submissions FormSubmission[]
+}
+
+model FormSubmission {
+  id            String       @id @default(cuid())
+  templateId    String
+  template      FormTemplate @relation(fields: [templateId], references: [id])
+  homeId        String
+  home          Home         @relation(fields: [homeId], references: [id])
+  residentId    String?
+  resident      Resident?    @relation(fields: [residentId], references: [id])
+  data          String // JSON answers keyed by field id
+  submittedById String
+  submittedBy   User         @relation(fields: [submittedById], references: [id])
+  submittedAt   DateTime     @default(now())
 }

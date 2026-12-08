@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireUser, IDLE_MINUTES, medTrainingStatus } from "@/lib/auth";
 import { NavRail, type NavItem } from "@/components/nav";
+import { unreadThreads } from "@/lib/messages";
 import { lockAndSwitch } from "@/app/login/actions";
 import { getPassBoard } from "@/lib/queries";
 import { getActiveHome, HOME_TYPES } from "@/lib/homes";
@@ -18,14 +19,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const training = await medTrainingStatus(user);
   const keys = await keysHolder(home?.id);
   const catchUp = await catchUpCount(user, home?.id);
+  const unread = await unreadThreads(user.id);
   const tz = process.env.FACILITY_TZ ?? "America/Phoenix";
 
   const items: NavItem[] = [
     { href: "/pass", label: "Residents", icon: "residents", badge: board.totals.due + board.totals.late + board.totals.followUps + board.totals.reoffers, match: ["/residents"] },
     { href: "/", label: "Catch up", icon: "catchup", badge: catchUp },
     { href: "/keys", label: "Med keys", icon: "keys", match: ["/controlled"] },
+    { href: "/messages", label: "Messages", icon: "messages", badge: unread },
     { href: "/houses", label: "Houses", icon: "houses" },
-    { href: "/more", label: "More", icon: "more", match: ["/overview", "/injections", "/passes", "/charting", "/notes", "/incidents", "/inventory", "/reports", "/binder", "/admin", "/account"] },
+    { href: "/more", label: "More", icon: "more", match: ["/overview", "/injections", "/passes", "/charting", "/notes", "/incidents", "/inventory", "/reports", "/binder", "/admin", "/account", "/documents", "/calendar", "/schedule", "/forms"] },
   ];
   const mine = keys?.user.id === user.id;
 

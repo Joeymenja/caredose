@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { ROLES, ROLE_LABELS, NEEDS_MED_TRAINING } from "@/lib/roles";
@@ -43,6 +44,7 @@ export default async function Users() {
                 {!trained && <Tag tone="rose">Med training lapsed</Tag>}
                 {locked && <form action={unlockUser.bind(null, u.id, false)}><button className="btn-secondary btn-sm">Unlock</button></form>}
                 {u.pinHash && <form action={unlockUser.bind(null, u.id, true)}><button className="btn-secondary btn-sm">Reset PIN</button></form>}
+                <Link href={`/admin/users/${u.id}/documents`} className="btn-secondary btn-sm">Staff file</Link>
               </div>
               <ActionForm action={updateUser} submitLabel="Save" className="flex flex-wrap items-center gap-3 [&_button]:btn-sm">
                 <input type="hidden" name="id" value={u.id} />

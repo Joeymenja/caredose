@@ -50,6 +50,18 @@ const GROUPS: Group[] = [
       { q: "A pill was dropped or refused and has to be destroyed", who: ANYONE, steps: ["Refills and stock, then the med, then Wasted, with the reason. Controlled meds need a witness."] },
     ],
   },
+  {
+    title: "Paperwork and the house",
+    topics: [
+      { q: "Put a signed consent or prescription in a resident's file", who: ANYONE, steps: ["Open the resident, then Documents, then Upload a document.", "On a tablet, take a photo of the paper, or pick a PDF. Choose what it is and add the expiry date if it has one.", "The file checklist at the top shows what's still missing (consent, agreement, ID, insurance)."] },
+      { q: "Message another staff member", who: ANYONE, steps: ["Tap Messages on the left, then New message.", "Pick who it's for, and the resident if it's about someone. Messages stay inside CareDose."] },
+      { q: "Add an appointment or outing", who: ANYONE, steps: ["More, then Calendar, then Add to calendar.", "Pick Appointment and the resident, the time, where, and who drives. It shows on that resident's med pass that day so their meds get planned around it."] },
+      { q: "Fill out a house form (room check, fridge temps, fire drill)", who: ANYONE, steps: ["More, then Forms, then Fill out on the form.", "Answer each question and tap File it. It's saved under your name with the time, and prints like the paper version."] },
+      { q: "Turn our paper form into a CareDose form", who: "Nurse, BHP or admin", steps: ["More, then Forms, then Build a form.", "Type each question in the same order as the paper, and pick the answer type (yes/no, pick one, checklist, number, date, signature).", "Save. Staff can fill it out right away."] },
+      { q: "Put staff on the schedule", who: "Nurse, BHP or admin", steps: ["More, then Staff schedule, then Schedule someone.", "Pick the person, the day and a common shift, or type the times. An end time earlier than the start means an overnight. Repeat it for the week if you like.", "The schedule is for staffing only. Anyone signed in can still pass meds."] },
+      { q: "Keep a staff member's CPR card or fingerprint clearance on file", who: "Admin", steps: ["More, then Staff, then Staff file next to their name.", "Upload the card with its expiry date. Expiring papers show under Documents."] },
+    ],
+  },
 ];
 
 export default async function HelpPage() {

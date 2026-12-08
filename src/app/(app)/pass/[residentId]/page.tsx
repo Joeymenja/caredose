@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser, medTrainingStatus } from "@/lib/auth";
 import { can } from "@/lib/roles";
+import { db } from "@/lib/db";
 import { getResidentPass, pendingAcks, openReoffers } from "@/lib/queries";
 import { ResidentBar } from "@/components/resident-bar";
 import { residentBarProps } from "@/lib/resident-bar";
@@ -12,7 +13,7 @@ import { Avatar, StatusBadge, Tag, residentName, Banner, Empty } from "@/compone
 import { RecordDose, FollowUpForm, VoidButton, AckButton } from "@/components/record-dose";
 import { age, fmtDateTime, fmtTime, PASS_WINDOW_MIN, vitalsSummary, VITAL_LABELS } from "@/lib/schedule";
 import { HIGH_ALERT } from "@/lib/high-alert";
-import { ArrowLeft, AlertOctagon, BellRing, Syringe, Luggage, Eye, MessageCircleHeart, RotateCcw } from "lucide-react";
+import { ArrowLeft, AlertOctagon, BellRing, Syringe, Luggage, Eye, MessageCircleHeart, RotateCcw, CalendarClock } from "lucide-react";
 
 type Data = NonNullable<Awaited<ReturnType<typeof getResidentPass>>>;
 type Sched = Data["scheduled"][number];
@@ -28,6 +29,8 @@ export default async function ResidentPass({ params }: { params: Promise<{ resid
   const canGive = can(user.role, "administer") && r.status !== "DISCHARGED" && training.ok;
   const acks = await pendingAcks(user.id, r.homeId, r.id);
   const ackIds = new Set(acks.map((a) => a.id));
+  const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
+  const appts = await db.calendarEvent.findMany({ where: { residentId: r.id, cancelledAt: null, startsAt: { gte: dayStart, lt: new Date(dayStart.getTime() + 86400000) } }, orderBy: { startsAt: "asc" } });
   const ht = HOME_TYPES[r.home?.type ?? "OTHER"];
   const onPass = !!activePass;
   const alerts = [...new Set(r.orders.map((o) => o.highAlert).filter(Boolean) as string[])];
@@ -101,6 +104,12 @@ export default async function ResidentPass({ params }: { params: Promise<{ resid
       </div>
 
       <div className="mt-4 space-y-3">
+        {appts.map((a) => (
+          <div key={a.id} data-appt className="flex gap-3 rounded-m3-lg bg-sky-50 p-4 text-sm text-sky-900 ring-1 ring-sky-200">
+            <CalendarClock size={18} className="mt-0.5 shrink-0" />
+            <div><b className="font-medium">Today at {fmtTime(a.startsAt)}: {a.title}</b>{a.location ? ` at ${a.location}` : ""}{a.transport ? ` · ${a.transport}` : ""}. {a.notes || "If they'll be out during a med time, plan the dose before they leave."}</div>
+          </div>
+        ))}
         {r.passNotes && (
           <div className="card-filled flex gap-3 p-4 text-sm text-slate-800">
             <MessageCircleHeart size={18} className="mt-0.5 shrink-0 text-brand-700" />

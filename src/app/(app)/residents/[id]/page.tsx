@@ -59,6 +59,8 @@ export default async function ResidentPage({ params }: { params: Promise<{ id: s
         </div>
         <div className="no-print mt-4 flex flex-wrap gap-1.5 border-t border-slate-100 pt-4">
           <Link href={`/reports/psych/${r.id}`} className="btn-secondary btn-sm">Psychiatrist report</Link>
+          <Link href={`/residents/${r.id}/documents`} className="btn-secondary btn-sm">Documents</Link>
+          <Link href={`/forms?resident=${r.id}`} className="btn-secondary btn-sm">Forms</Link>
           <Link href={`/residents/${r.id}/med-list`} className="btn-secondary btn-sm">Med list</Link>
           <Link href={`/reports/mar/${r.id}?month=${month}`} className="btn-secondary btn-sm">MAR</Link>
           <Link href={`/reports/mar/${r.id}?month=${month}&tar=1`} className="btn-secondary btn-sm">TAR</Link>
