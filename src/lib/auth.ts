@@ -62,6 +62,29 @@ async function readSession() {
   }
 }
 
+/**
+ * Two-step sign-in: after a correct password, a 5-minute "half signed in" cookie remembers who
+ * is entering their code. It grants nothing on its own.
+ */
+const MFA_COOKIE = "cd_mfa";
+export async function startMfa(userId: string) {
+  const token = await new SignJWT({ sub: userId, mfa: true }).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("5m").sign(secret());
+  (await cookies()).set(MFA_COOKIE, token, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 300 });
+}
+export async function pendingMfaUserId() {
+  const token = (await cookies()).get(MFA_COOKIE)?.value;
+  if (!token) return null;
+  try {
+    const { payload } = await jwtVerify(token, secret());
+    return payload.mfa && payload.sub ? payload.sub : null;
+  } catch {
+    return null;
+  }
+}
+export async function clearMfa() {
+  (await cookies()).delete(MFA_COOKIE);
+}
+
 export async function destroySession() {
   (await cookies()).delete(COOKIE);
 }

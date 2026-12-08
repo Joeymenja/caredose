@@ -23,7 +23,7 @@ export default async function KeysPage() {
   const meds = await controlledForHome(home.id);
   const history = await db.shiftCount.findMany({ where: { homeId: home.id }, include: { incoming: true, outgoing: true }, orderBy: { createdAt: "desc" }, take: 10 });
   const mine = holder?.user.id === user.id;
-  const hoursAgo = holder ? Math.round((Date.now() - holder.at.getTime()) / 3600000) : null;
+  const hoursAgo = holder ? hoursSince(holder.at) : null;
 
   return (
     <>
@@ -104,4 +104,8 @@ export default async function KeysPage() {
       </div>
     </>
   );
+}
+
+function hoursSince(d: Date) {
+  return Math.round((Date.now() - d.getTime()) / 3600000);
 }
