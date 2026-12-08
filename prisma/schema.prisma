@@ -1,0 +1,200 @@
+// CareDose data model.
+// SQLite for local development. Switch provider to "postgresql" for a real deployment.
+// Records are never hard-deleted: residents are discharged, orders discontinued, users deactivated.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  initials     String
+  username     String   @unique
+  passwordHash String
+  role         String // ADMIN | NURSE | MEDTECH | VIEWER
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  administrations Administration[] @relation("AdminBy")
+  followUps       Administration[] @relation("FollowUpBy")
+  voided          Administration[] @relation("VoidedBy")
+  witnessed       InventoryEvent[] @relation("Witness")
+  inventoryEvents InventoryEvent[] @relation("InvBy")
+  countsDone      ShiftCount[]     @relation("CountOutgoing")
+  countsWitnessed ShiftCount[]     @relation("CountIncoming")
+  notes           ShiftNote[]
+  auditLogs       AuditLog[]
+  ordersCreated   MedOrder[]
+}
+
+model Resident {
+  id               String    @id @default(cuid())
+  firstName        String
+  lastName         String
+  preferredName    String?
+  dob              DateTime
+  sex              String?
+  room             String
+  wing             String
+  avatarColor      String    @default("#0f766e")
+  allergies        String    @default("NKDA")
+  diagnoses        String    @default("")
+  codeStatus       String    @default("Full code")
+  physician        String    @default("")
+  physicianPhone   String    @default("")
+  pharmacy         String    @default("")
+  emergencyContact String    @default("")
+  dietNotes        String    @default("")
+  status           String    @default("ACTIVE") // ACTIVE | AWAY | DISCHARGED
+  awayReason       String?
+  admittedAt       DateTime  @default(now())
+  dischargedAt     DateTime?
+  createdAt        DateTime  @default(now())
+
+  orders          MedOrder[]
+  administrations Administration[]
+  notes           ShiftNote[]
+}
+
+model MedOrder {
+  id              String    @id @default(cuid())
+  residentId      String
+  resident        Resident  @relation(fields: [residentId], references: [id])
+  drugName        String
+  strength        String
+  form            String // tablet, capsule, liquid, patch, inhaler, drops, cream, injection
+  route           String // PO, SL, topical, inhaled, ophthalmic, SubQ, ...
+  doseText        String // "1 tablet", "5 mL"
+  doseUnits       Float     @default(1) // units removed from stock per administration
+  indication      String    @default("")
+  instructions    String    @default("")
+  type            String // SCHEDULED | PRN
+  times           String    @default("") // comma list of HH:MM for SCHEDULED
+  frequencyText   String    @default("") // human readable, e.g. "Twice daily"
+  prnMinHours     Float? // minimum hours between PRN doses
+  prnMaxPerDay    Int?
+  prnFollowUpMins Int       @default(60)
+  requiredVitals  String    @default("") // comma list: BP,PULSE,BG,PAIN,TEMP,SPO2
+  holdPulseBelow  Int?
+  holdSbpBelow    Int?
+  holdBgBelow     Int?
+  controlled      Boolean   @default(false)
+  schedule        String? // DEA schedule, e.g. "II", "IV"
+  prescriber      String    @default("")
+  startDate       DateTime  @default(now())
+  endDate         DateTime?
+  status          String    @default("ACTIVE") // ACTIVE | ON_HOLD | DISCONTINUED
+  statusReason    String?
+  quantityOnHand  Float     @default(0)
+  refillThreshold Float     @default(7)
+  refillRequested DateTime?
+  createdById     String?
+  createdBy       User?     @relation(fields: [createdById], references: [id])
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  administrations Administration[]
+  inventory       InventoryEvent[]
+  countLines      ShiftCountLine[]
+}
+
+model Administration {
+  id             String    @id @default(cuid())
+  orderId        String
+  order          MedOrder  @relation(fields: [orderId], references: [id])
+  residentId     String
+  resident       Resident  @relation(fields: [residentId], references: [id])
+  scheduledFor   DateTime? // null for PRN
+  recordedAt     DateTime  @default(now())
+  status         String // GIVEN | REFUSED | HELD | AWAY | UNAVAILABLE
+  late           Boolean   @default(false)
+  reason         String? // refusal/hold reason or PRN reason
+  note           String?
+  vitals         String? // JSON {bpSys,bpDia,pulse,bg,pain,temp,spo2}
+  followUpDueAt  DateTime?
+  followUpResult String? // EFFECTIVE | PARTIAL | NOT_EFFECTIVE
+  followUpNote   String?
+  followUpAt     DateTime?
+  followUpById   String?
+  followUpBy     User?     @relation("FollowUpBy", fields: [followUpById], references: [id])
+  userId         String
+  user           User      @relation("AdminBy", fields: [userId], references: [id])
+  // Corrections: entries are struck out, never deleted.
+  voidedAt       DateTime?
+  voidedById     String?
+  voidedBy       User?     @relation("VoidedBy", fields: [voidedById], references: [id])
+  voidReason     String?
+
+  @@index([orderId, scheduledFor])
+  @@index([residentId, recordedAt])
+}
+
+// Stock ledger for every order. For controlled meds this is the count sheet.
+model InventoryEvent {
+  id           String   @id @default(cuid())
+  orderId      String
+  order        MedOrder @relation(fields: [orderId], references: [id])
+  type         String // RECEIVED | GIVEN | WASTED | ADJUSTED | RETURNED
+  quantity     Float // signed change
+  balanceAfter Float
+  note         String?
+  userId       String
+  user         User     @relation("InvBy", fields: [userId], references: [id])
+  witnessId    String?
+  witness      User?    @relation("Witness", fields: [witnessId], references: [id])
+  createdAt    DateTime @default(now())
+
+  @@index([orderId, createdAt])
+}
+
+model ShiftCount {
+  id            String           @id @default(cuid())
+  outgoingId    String
+  outgoing      User             @relation("CountOutgoing", fields: [outgoingId], references: [id])
+  incomingId    String
+  incoming      User             @relation("CountIncoming", fields: [incomingId], references: [id])
+  discrepancies Int              @default(0)
+  note          String?
+  createdAt     DateTime         @default(now())
+  lines         ShiftCountLine[]
+}
+
+model ShiftCountLine {
+  id       String     @id @default(cuid())
+  countId  String
+  count    ShiftCount @relation(fields: [countId], references: [id])
+  orderId  String
+  order    MedOrder   @relation(fields: [orderId], references: [id])
+  expected Float
+  counted  Float
+}
+
+model ShiftNote {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id])
+  residentId String?
+  resident   Resident? @relation(fields: [residentId], references: [id])
+  priority   String    @default("NORMAL") // NORMAL | HIGH
+  body       String
+  createdAt  DateTime  @default(now())
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  action    String
+  entity    String
+  entityId  String?
+  details   String? // JSON
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
