@@ -79,7 +79,7 @@ export default async function CatchUp() {
           </Card>
         )}
         {unchecked.length > 0 && (
-          <Card tone="attention" icon={<ClipboardCheck size={18} />} title={`${unchecked.length} new med${unchecked.length > 1 ? "s" : ""} need a second check`} wide>
+          <Card tone="attention" icon={<ClipboardCheck size={18} />} title={`${unchecked.length} new med${unchecked.length > 1 ? "s need" : " needs"} a second check`} wide>
             <ul className="space-y-1 text-sm">
               {unchecked.slice(0, 6).map((o) => (
                 <li key={o.id}><Link href={`/residents/${o.residentId}/orders/${o.id}`} className="font-medium underline">{o.resident.firstName}: {o.drugName} {o.strength}</Link> <span className="text-slate-600">entered by {o.createdBy?.name ?? "?"}{o.createdById === user.id ? " (you, so someone else checks it)" : ""}</span></li>
