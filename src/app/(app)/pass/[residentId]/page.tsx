@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { requireUser, medTrainingStatus } from "@/lib/auth";
 import { can } from "@/lib/roles";
 import { getResidentPass, pendingAcks, openReoffers } from "@/lib/queries";
+import { CardScanner } from "@/components/card-scanner";
 import { PassProvider, AssistCheck, QuickDose, TookAll, DismissReoffer } from "@/components/quick-dose";
 import { assertResidentAccess, HOME_TYPES } from "@/lib/homes";
 import { Avatar, StatusBadge, Tag, residentName, Banner, Empty } from "@/components/ui";
@@ -100,6 +101,7 @@ export default async function ResidentPass({ params }: { params: Promise<{ resid
           </div>
         )}
         {canGive && (now.length > 0 || reoffers.length > 0 || prn.length > 0) && !onPass && <AssistCheck name={r.preferredName || r.firstName} photoHint={!!r.photo} />}
+        {canGive && !onPass && <CardScanner name={r.preferredName || r.firstName} orders={r.orders.map((o) => ({ id: o.id, drug: `${o.drugName} ${o.strength}`, ndc: o.ndc }))} />}
         {activePass && (
           <Banner tone="sky">
             <div className="flex flex-wrap items-center gap-2">

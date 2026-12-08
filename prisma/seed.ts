@@ -163,7 +163,9 @@ async function main() {
     const adm = admitted.get(o.residentId)!;
     const start = o.startDate ? new Date(o.startDate as Date) : base.startDate;
     const appearance = LOOKS[o.drugName as string] ?? "";
-    const order = await db.medOrder.create({ data: { ...base, appearance, ...o, startDate: start < adm ? adm : start } as O });
+    // Demo barcodes (made-up NDCs in the 99999 test range), so "Scan a med card" can be tried.
+    const ndc = o.drugName === "Sertraline" ? "99999010001" : o.drugName === "Benztropine" ? "99999010002" : o.drugName === "Lithium carbonate" ? "99999010003" : null;
+    const order = await db.medOrder.create({ data: { ...base, appearance, ndc, ...o, startDate: start < adm ? adm : start } as O });
     created.push(order);
     if (order.type !== "INJECTION")
       await db.inventoryEvent.create({ data: { orderId: order.id, type: "RECEIVED", quantity: order.quantityOnHand, balanceAfter: order.quantityOnHand, userId: dana.id, note: "Pharmacy delivery (demo)", createdAt: daysAgo(14) } });
