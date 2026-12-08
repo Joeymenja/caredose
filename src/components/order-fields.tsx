@@ -44,14 +44,23 @@ export function OrderFields({ residentId, o, replace }: { residentId: string; o?
       <fieldset className="space-y-4">
         <legend className="mb-2 text-sm font-bold">Schedule</legend>
         <div className="flex gap-2">
-          {(["SCHEDULED", "PRN"] as const).map((t) => (
-            <label key={t} className={`cursor-pointer rounded-lg border px-4 py-2 text-sm font-semibold ${type === t ? "border-brand-600 bg-brand-50 text-brand-900" : "border-slate-300"}`}>
+          {(["SCHEDULED", "PRN", "INJECTION"] as const).map((t) => (
+            <label key={t} className={`cursor-pointer rounded-full border px-4 py-2 text-sm font-bold ${type === t ? "border-brand-600 bg-brand-50 text-brand-900" : "border-slate-300 bg-paper"}`}>
               <input type="radio" name="type" value={t} checked={type === t} onChange={() => setType(t)} className="sr-only" />
-              {t === "SCHEDULED" ? "Scheduled" : "As needed (PRN)"}
+              {t === "SCHEDULED" ? "Scheduled" : t === "PRN" ? "As needed (PRN)" : "Long-acting injection"}
             </label>
           ))}
         </div>
-        {type === "SCHEDULED" ? (
+        {type === "INJECTION" ? (
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <label className="label">Frequency (as written)</label>
+              <input name="frequencyText" className="input" value={freq} onChange={(e) => setFreq(e.target.value)} placeholder="Every 4 weeks" required />
+            </div>
+            <I label="Days between injections" name="injectionDays" type="number" d={o?.injectionDays?.toString() ?? "28"} required />
+            <p className="text-xs text-slate-500 sm:col-span-3">Given by a nurse or at a clinic. Staff record the date and site, and CareDose counts down to the next one.</p>
+          </div>
+        ) : type === "SCHEDULED" ? (
           <>
             <div className="flex flex-wrap gap-2">
               {PRESETS.map(([label, t, f]) => (
@@ -103,7 +112,15 @@ export function OrderFields({ residentId, o, replace }: { residentId: string; o?
       </fieldset>
 
       <fieldset className="space-y-3">
-        <legend className="mb-2 text-sm font-bold">Stock</legend>
+        <legend className="mb-2 text-sm font-bold">Classification &amp; stock</legend>
+        <div className="flex flex-wrap items-end gap-5">
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <input type="checkbox" name="psychotropic" defaultChecked={o?.psychotropic} /> Psychotropic (shows on the psychiatrist report)
+          </label>
+          <div className="min-w-56">
+            <Sel label="High-alert watch-outs" name="highAlert" options={["", "CLOZAPINE", "LITHIUM", "MAT", "INSULIN", "ANTICOAG"]} labels={{ "": "None", CLOZAPINE: "Clozapine", LITHIUM: "Lithium", MAT: "MAT (buprenorphine / naltrexone)", INSULIN: "Insulin", ANTICOAG: "Blood thinner" }} d={o?.highAlert ?? ""} />
+          </div>
+        </div>
         <label className="flex items-center gap-2 text-sm font-medium">
           <input type="checkbox" name="controlled" checked={controlled} onChange={(e) => setControlled(e.target.checked)} />
           Controlled substance (tracked on the count sheet)

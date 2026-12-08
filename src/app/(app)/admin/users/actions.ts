@@ -9,6 +9,8 @@ import { audit } from "@/lib/audit";
 import { ROLES } from "@/lib/roles";
 import type { FormState } from "@/components/action-form";
 
+const errMsg = (e: unknown) => (e instanceof z.ZodError ? e.issues[0].message : e instanceof Error ? e.message : "Error");
+
 export async function createUser(_: FormState, form: FormData): Promise<FormState> {
   try {
     const admin = await assertUser("manageUsers");
@@ -21,15 +23,19 @@ export async function createUser(_: FormState, form: FormData): Promise<FormStat
         role: z.enum(ROLES),
       })
       .parse(Object.fromEntries(form));
+    const homes = form.getAll("homes").map(String);
     if (await db.user.findUnique({ where: { username: d.username } })) return { error: "That username is taken" };
     const u = await db.user.create({
-      data: { name: d.name, initials: d.initials.toUpperCase(), username: d.username, role: d.role, passwordHash: await bcrypt.hash(d.password, 10) },
+      data: {
+        name: d.name, initials: d.initials.toUpperCase(), username: d.username, role: d.role, passwordHash: await bcrypt.hash(d.password, 10),
+        homes: { create: homes.map((homeId) => ({ homeId })) },
+      },
     });
-    await audit(admin.id, "USER_CREATED", "User", u.id, { username: u.username, role: u.role });
+    await audit(admin.id, "USER_CREATED", "User", u.id, { username: u.username, role: u.role, homes });
     revalidatePath("/admin/users");
-    return { message: `Created ${u.username}` };
+    return { message: `Created ${u.username}. They'll choose a PIN the first time they sign in.` };
   } catch (e) {
-    return { error: e instanceof z.ZodError ? e.issues[0].message : e instanceof Error ? e.message : "Error" };
+    return { error: errMsg(e) };
   }
 }
 
@@ -40,16 +46,25 @@ export async function updateUser(_: FormState, form: FormData): Promise<FormStat
     const role = z.enum(ROLES).parse(form.get("role"));
     const active = form.get("active") === "on";
     const password = String(form.get("password") ?? "");
+    const homes = form.getAll("homes").map(String);
     if (id === admin.id && (!active || role !== "ADMIN")) return { error: "You can't remove your own admin access" };
     if (password && password.length < 8) return { error: "Password must be at least 8 characters" };
-    await db.user.update({
-      where: { id },
-      data: { role, active, ...(password ? { passwordHash: await bcrypt.hash(password, 10) } : {}) },
+    await db.$transaction(async (tx) => {
+      await tx.user.update({ where: { id }, data: { role, active, ...(password ? { passwordHash: await bcrypt.hash(password, 10), failedLogins: 0, lockedUntil: null } : {}) } });
+      await tx.userHome.deleteMany({ where: { userId: id } });
+      for (const homeId of homes) await tx.userHome.create({ data: { userId: id, homeId } });
+      await audit(admin.id, "USER_UPDATED", "User", id, { role, active, passwordReset: !!password, homes }, tx);
     });
-    await audit(admin.id, "USER_UPDATED", "User", id, { role, active, passwordReset: !!password });
     revalidatePath("/admin/users");
     return { message: "Saved" };
   } catch (e) {
-    return { error: e instanceof Error ? e.message : "Error" };
+    return { error: errMsg(e) };
   }
+}
+
+export async function unlockUser(id: string, clearPin = false) {
+  const admin = await assertUser("manageUsers");
+  await db.user.update({ where: { id }, data: { failedLogins: 0, lockedUntil: null, ...(clearPin ? { pinHash: null } : {}) } });
+  await audit(admin.id, clearPin ? "USER_PIN_RESET" : "USER_UNLOCKED", "User", id);
+  revalidatePath("/admin/users");
 }

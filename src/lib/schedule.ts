@@ -197,3 +197,10 @@ export function currentShiftWindow(now = new Date()) {
   if (shift.key === "night" && now.getHours() < shift.end) day = addDays(day, -1);
   return { shift: shift.key as string, label: shift.label, shiftDate: day };
 }
+
+/** Scheduled dose times that fall inside a window (home passes: what to send, what to mark Away). */
+export function dosesBetween(order: OrderLike, from: Date, to: Date) {
+  const out: Date[] = [];
+  for (let d = startOfDay(from); d <= to; d = addDays(d, 1)) for (const s of slotsForDay(order, d)) if (s >= from && s < to) out.push(s);
+  return out;
+}

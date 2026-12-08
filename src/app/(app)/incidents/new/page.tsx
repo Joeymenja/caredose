@@ -1,45 +1,21 @@
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { getActiveHome } from "@/lib/homes";
 import { PageHeader, residentName } from "@/components/ui";
-import { ActionForm } from "@/components/action-form";
-import { INCIDENT_TYPES } from "@/lib/incidents";
-import { fileIncident } from "../actions";
+import { IncidentForm } from "./incident-form";
 
-export default async function NewIncident({ searchParams }: { searchParams: Promise<{ resident?: string }> }) {
-  await requireUser("notes");
-  const { resident } = await searchParams;
-  const residents = await db.resident.findMany({ where: { status: { not: "DISCHARGED" } }, orderBy: { lastName: "asc" } });
+export default async function NewIncident({ searchParams }: { searchParams: Promise<{ resident?: string; type?: string }> }) {
+  const user = await requireUser("notes");
+  const { resident, type } = await searchParams;
+  const home = await getActiveHome(user);
+  const residents = await db.resident.findMany({ where: { status: { not: "DISCHARGED" }, homeId: home?.id ?? "__none__" }, include: { orders: { where: { status: { not: "DISCONTINUED" } }, orderBy: { drugName: "asc" } } }, orderBy: { firstName: "asc" } });
   const now = new Date();
   const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   return (
     <>
-      <PageHeader title="Report an incident" subtitle="Stick to facts: what you saw, heard and did." />
+      <PageHeader eyebrow="Incidents" title="Report an incident" subtitle="Stick to facts. A good report protects the resident and you." />
       <div className="card p-6">
-        <ActionForm action={fileIncident} submitLabel="File report" className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div>
-              <label className="label">Resident</label>
-              <select name="residentId" className="input" defaultValue={resident ?? ""} required>
-                <option value="" disabled>Choose…</option>
-                {residents.map((r) => <option key={r.id} value={r.id}>{residentName(r)} ({r.room})</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="label">Type</label>
-              <select name="type" className="input" defaultValue="FALL">{Object.entries(INCIDENT_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
-            </div>
-            <div><label className="label">When</label><input name="occurredAt" type="datetime-local" defaultValue={local} className="input" required /></div>
-          </div>
-          <div><label className="label">Where</label><input name="location" className="input" placeholder="e.g. Resident's bathroom, room 104" required /></div>
-          <div><label className="label">What happened</label><textarea name="description" rows={4} className="input" placeholder="Found resident sitting on floor beside bed at 02:15. Resident said she was trying to reach the bathroom..." required /></div>
-          <div><label className="label">Injuries observed</label><input name="injury" className="input" placeholder="None observed / skin tear left forearm 2 cm..." /></div>
-          <div><label className="label">Actions taken</label><textarea name="actionsTaken" rows={3} className="input" placeholder="Checked vitals, assisted up with 2 staff, first aid, neuro checks started..." required /></div>
-          <div className="flex flex-wrap gap-4 text-sm">
-            <label className="flex items-center gap-2"><input type="checkbox" name="witnessed" /> Witnessed by staff</label>
-            <label className="flex items-center gap-2"><input type="checkbox" name="physicianNotified" /> Physician notified</label>
-            <label className="flex items-center gap-2"><input type="checkbox" name="familyNotified" /> Family / POA notified</label>
-          </div>
-        </ActionForm>
+        <IncidentForm local={local} resident={resident} type={type} residents={residents.map((r) => ({ id: r.id, label: `${residentName(r)} (${r.room})`, orders: r.orders.map((o) => ({ id: o.id, label: `${o.drugName.split(" (")[0]} ${o.strength}` })) }))} />
       </div>
     </>
   );
