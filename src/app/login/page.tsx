@@ -5,6 +5,7 @@ import { HOME_TYPES } from "@/lib/homes";
 import { LoginForm } from "./form";
 import { StaffPicker } from "./staff-picker";
 import { Logo } from "@/components/logo";
+import { ClearOfflinePages } from "@/components/clear-offline-pages";
 import { ROLE_SHORT, type Role } from "@/lib/roles";
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ pw?: string; idle?: string }> }) {
@@ -24,6 +25,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
 
   return (
     <main className="relative flex min-h-screen items-center justify-center overflow-hidden p-6">
+      <ClearOfflinePages />
       <div aria-hidden className="pointer-events-none absolute -left-40 -top-40 h-[28rem] w-[28rem] rounded-full bg-brand-100/60 blur-3xl" />
       <div aria-hidden className="pointer-events-none absolute -bottom-48 -right-32 h-[30rem] w-[30rem] rounded-full bg-clay-100/70 blur-3xl" />
       <div className={`relative w-full ${usePicker ? "max-w-3xl" : "max-w-sm"} animate-rise`}>

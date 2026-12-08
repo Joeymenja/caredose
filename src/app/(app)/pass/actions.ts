@@ -22,6 +22,12 @@ const RecordSchema = z.object({
   rightsChecked: z.boolean().optional(),
   observed: z.boolean().optional(),
   prnBefore: num,
+  /** Not taken: when to offer it again (shows as a follow-up for whoever has the tablet then). */
+  reofferAt: z.string().datetime().optional().nullable(),
+  /** Recording the outcome of a re-offer: the earlier "not taken" entry for the same dose. */
+  reofferOf: z.string().optional().nullable(),
+  /** Documented on a tablet without internet: the time it actually happened (synced later). */
+  clientRecordedAt: z.string().datetime().optional().nullable(),
   vitals: z
     .object({ bpSys: num, bpDia: num, pulse: num, bg: num, pain: num, temp: num, spo2: num })
     .partial()
@@ -58,8 +64,21 @@ export async function recordAdministration(input: z.input<typeof RecordSchema>):
     const isPrn = order.type === "PRN";
     const scheduledFor = !isPrn && data.scheduledFor ? new Date(data.scheduledFor) : null;
     if (!isPrn && !scheduledFor) return { ok: false, error: "Missing scheduled time" };
-    const now = new Date();
+    const serverNow = new Date();
+    // Offline entries keep the time they happened, if it's believable (not in the future, within 12 hours).
+    let offline = false;
+    let now = serverNow;
+    if (data.clientRecordedAt) {
+      const t = new Date(data.clientRecordedAt);
+      if (t.getTime() > serverNow.getTime() + 2 * 60000 || serverNow.getTime() - t.getTime() > 12 * 3600000)
+        return { ok: false, error: "This offline entry is too old to sync automatically. Enter it as a late entry with a note." };
+      now = t;
+      offline = true;
+    }
     const late = scheduledFor ? isLate(scheduledFor, now) : false;
+    const reofferAt = data.status !== "GIVEN" && data.reofferAt ? new Date(data.reofferAt) : null;
+    if (reofferAt && (reofferAt < new Date(now.getTime() - 60000) || reofferAt.getTime() - now.getTime() > 12 * 3600000))
+      return { ok: false, error: "Pick a re-offer time within the next 12 hours" };
 
     if (scheduledFor && scheduledFor.getTime() - now.getTime() > PASS_WINDOW_MIN * 60000)
       return { ok: false, error: `Too early: this dose can be documented from ${fmtTime(new Date(scheduledFor.getTime() - PASS_WINDOW_MIN * 60000))}` };
@@ -76,7 +95,7 @@ export async function recordAdministration(input: z.input<typeof RecordSchema>):
       if (missing.length) return { ok: false, error: `Enter ${missing.join(", ")} before giving this med` };
       const hits = holdTriggers(order, vitals);
       if (hits.length) return { ok: false, error: `Hold parameter met: ${hits.join("; ")}. Record it as Held and notify the nurse.` };
-      if (late && !data.note) return { ok: false, error: "This dose is late. Add a note explaining why." };
+      if (late && !data.note && !data.reofferOf) return { ok: false, error: "This dose is late. Add a note explaining why." };
       if (isPrn) {
         if (!data.reason) return { ok: false, error: "Enter the reason for this PRN dose" };
         const prior = await db.administration.findMany({
@@ -92,8 +111,12 @@ export async function recordAdministration(input: z.input<typeof RecordSchema>):
 
     const result = await db.$transaction(async (tx) => {
       if (scheduledFor) {
-        const dup = await tx.administration.findFirst({ where: { orderId: order.id, scheduledFor, voidedAt: null } });
-        if (dup) throw new Error("This dose was already documented. Refresh the page.");
+        const dups = await tx.administration.findMany({ where: { orderId: order.id, scheduledFor, voidedAt: null }, orderBy: { recordedAt: "desc" } });
+        const latest = dups[0];
+        // A dose that wasn't taken can be offered again: the new entry records the outcome, the first one stays.
+        const isReoffer = latest && latest.status !== "GIVEN" && latest.reofferAt && !latest.reofferClosedAt && (!data.reofferOf || data.reofferOf === latest.id);
+        if (latest && !isReoffer) throw new Error("This dose was already documented. Refresh the page.");
+        if (latest && isReoffer) await tx.administration.update({ where: { id: latest.id }, data: { reofferClosedAt: now } });
       }
       const admin = await tx.administration.create({
         data: {
@@ -109,6 +132,9 @@ export async function recordAdministration(input: z.input<typeof RecordSchema>):
           prnBefore: isPrn && data.status === "GIVEN" ? data.prnBefore : null,
           vitals: Object.keys(vitals).length ? JSON.stringify(vitals) : null,
           followUpDueAt: isPrn && data.status === "GIVEN" ? new Date(now.getTime() + order.prnFollowUpMins * 60000) : null,
+          reofferAt,
+          offline,
+          recordedAt: now,
           userId: user.id,
         },
       });
@@ -128,13 +154,13 @@ export async function recordAdministration(input: z.input<typeof RecordSchema>):
           data: { orderId: order.id, type: "GIVEN", quantity: -order.doseUnits, balanceAfter: balance, userId: user.id, note: `Administration ${admin.id}` },
         });
       }
-      await audit(user.id, `ADMIN_${data.status}`, "Administration", admin.id, { order: `${order.drugName} ${order.strength}`, resident: order.residentId, scheduledFor, late, reason: data.reason, vitals }, tx);
+      await audit(user.id, `ADMIN_${data.status}`, "Administration", admin.id, { order: `${order.drugName} ${order.strength}`, resident: order.residentId, scheduledFor, late, reason: data.reason, vitals, reofferAt, offline, syncedAt: offline ? serverNow : undefined }, tx);
       return admin;
     });
 
     revalidatePath("/", "layout");
     const label = { GIVEN: "Signed", REFUSED: "Refusal recorded", HELD: "Hold recorded", AWAY: "Away recorded", UNAVAILABLE: "Unavailable recorded" }[data.status];
-    return { ok: true, message: `${label}: ${order.drugName.split(" (")[0]}${result.late ? " (late)" : ""}` };
+    return { ok: true, message: `${label}: ${order.drugName.split(" (")[0]}${result.late ? " (late)" : ""}${reofferAt ? `. Re-offer at ${fmtTime(reofferAt)}` : ""}` };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Something went wrong" };
   }
@@ -246,6 +272,24 @@ export async function recordInjection(input: z.input<typeof InjectionSchema>): P
     await audit(user.id, `INJECTION_${data.status}`, "Administration", a.id, { order: order.drugName, site: data.site, givenAt: data.givenAt, date: data.givenOn });
     revalidatePath("/", "layout");
     return { ok: true, message: data.status === "GIVEN" ? "Injection recorded. Next due date updated." : "Recorded" };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Something went wrong" };
+  }
+}
+
+/** Close a re-offer reminder without a new entry (e.g. the nurse said not to re-offer). */
+export async function dismissReoffer(input: { adminId: string; reason: string }): Promise<ActionResult> {
+  try {
+    const user = await assertUser("administer");
+    const reason = input.reason?.trim();
+    if (!reason) return { ok: false, error: "Say why it won't be offered again" };
+    const a = await db.administration.findUnique({ where: { id: input.adminId } });
+    if (!a || a.voidedAt || !a.reofferAt || a.reofferClosedAt) return { ok: false, error: "Nothing to close" };
+    await assertResidentAccess(user, a.residentId);
+    await db.administration.update({ where: { id: a.id }, data: { reofferClosedAt: new Date(), note: [a.note, `Not re-offered: ${reason}`].filter(Boolean).join(" · ") } });
+    await audit(user.id, "REOFFER_CLOSED", "Administration", a.id, { reason });
+    revalidatePath("/", "layout");
+    return { ok: true, message: "Re-offer closed" };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Something went wrong" };
   }

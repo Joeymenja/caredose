@@ -148,12 +148,24 @@ async function main() {
     { residentId: peggy.id, drugName: "Lorazepam", strength: "0.5 mg", form: "tablet", route: "PO", doseText: "1 tablet", type: "PRN", frequencyText: "Every 8 hours as needed", prnMinHours: 8, prnMaxPerDay: 2, psychotropic: true, controlled: true, schedule: "IV", indication: "Severe anxiety or agitation", instructions: "Try redirection first. Document behavior.", prescriber: "Dr. K. Brandt", quantityOnHand: 20 },
   ];
 
+  // What each pill looks like (demo descriptions), shown at the med pass so staff can spot a wrong pill.
+  const LOOKS: Record<string, string> = {
+    Benztropine: "White round tablet", "Lithium carbonate": "Pink and white capsule", Quetiapine: "White round tablet", Levothyroxine: "Orange oval tablet",
+    "Buprenorphine/naloxone (Suboxone film)": "Orange film in foil pouch", Sertraline: "Light blue oval tablet", Fluoxetine: "Green and off-white capsule",
+    Prazosin: "Pink and white capsule", Clozapine: "Pale yellow round tablet", Metformin: "White oval tablet", "Docusate sodium": "Red soft gel",
+    Buspirone: "White rectangular tablet, scored", Naltrexone: "Yellow oval tablet", Propranolol: "Orange round tablet", Lurasidone: "White round tablet",
+    Amlodipine: "White octagon tablet", "Bupropion XL": "Cream round tablet, don't crush", Melatonin: "Small white tablet", Lisinopril: "Pink round tablet",
+    Apixaban: "Pink oval tablet", Donepezil: "Yellow round tablet", "Hydroxyzine HCl": "White round tablet", Trazodone: "White round tablet, scored",
+  };
   const created: Awaited<ReturnType<typeof db.medOrder.create>>[] = [];
   const admitted = new Map([jaylen, maria, derek, aaliyah, trevor, sofia, elijah, renee, cody, harold, edith, peggy].map((r) => [r.id, r.admittedAt]));
   for (const o of orders) {
     const adm = admitted.get(o.residentId)!;
     const start = o.startDate ? new Date(o.startDate as Date) : base.startDate;
-    const order = await db.medOrder.create({ data: { ...base, ...o, startDate: start < adm ? adm : start } as O });
+    const appearance = LOOKS[o.drugName as string] ?? "";
+    // Demo barcodes (made-up NDCs in the 99999 test range), so "Scan a med card" can be tried.
+    const ndc = o.drugName === "Sertraline" ? "99999010001" : o.drugName === "Benztropine" ? "99999010002" : o.drugName === "Lithium carbonate" ? "99999010003" : null;
+    const order = await db.medOrder.create({ data: { ...base, appearance, ndc, ...o, startDate: start < adm ? adm : start } as O });
     created.push(order);
     if (order.type !== "INJECTION")
       await db.inventoryEvent.create({ data: { orderId: order.id, type: "RECEIVED", quantity: order.quantityOnHand, balanceAfter: order.quantityOnHand, userId: dana.id, note: "Pharmacy delivery (demo)", createdAt: daysAgo(14) } });
@@ -263,10 +275,35 @@ async function main() {
   for (const [d, h, a, b] of [[6, 2, tasha, marcus], [5, 14, marcus, tasha], [3, 3, tasha, dana], [2, 15, marcus, kim], [1, 2, tasha, marcus], [0, 9, marcus, tasha]] as const) {
     await db.shiftCount.create({
       data: {
-        outgoingId: a.id, incomingId: b.id, createdAt: daysAgo(d, h), discrepancies: 0,
+        homeId: willow.id, outgoingId: a.id, incomingId: b.id, createdAt: daysAgo(d, h), discrepancies: 0,
         lines: { create: controlledOrders.map((o) => ({ orderId: o.id, expected: o.quantityOnHand + d, counted: o.quantityOnHand + d })) },
       },
     });
+  }
+
+  // ---------- How residents like to take meds ----------
+  await db.resident.update({ where: { id: jaylen.id }, data: { passNotes: "Takes pills one at a time with apple juice. Do better if you explain what each one is for." } });
+  await db.resident.update({ where: { id: trevor.id }, data: { passNotes: "Check blood sugar first, then meds with breakfast. Likes the cup handed to him, not set down." } });
+  await db.resident.update({ where: { id: maria.id }, data: { passNotes: "Prefers to be called Mari. Takes lithium with food and a full glass of water." } });
+
+  // ---------- A refusal from this pass, waiting to be offered again ----------
+  {
+    const cutoff = new Date(now.getTime() - 2.5 * 3600000);
+    const willowIds = new Set([jaylen.id, maria.id, derek.id, trevor.id]);
+    outer: for (const o of created) {
+      if (o.type !== "SCHEDULED" || !willowIds.has(o.residentId) || o.requiredVitals) continue;
+      for (const slot of slotsForDay(o, startOfDay(now))) {
+        if (slot <= now && slot >= cutoff) {
+          await db.administration.create({ data: { orderId: o.id, residentId: o.residentId, scheduledFor: slot, recordedAt: new Date(slot.getTime() + 10 * 60000), userId: marcus.id, status: "REFUSED", reason: "Asleep, wouldn't wake", rightsChecked: false, reofferAt: new Date(now.getTime() - 5 * 60000) } });
+          break outer;
+        }
+      }
+    }
+    // Nothing in the current pass yet: turn this morning's last signed dose into a refusal instead.
+    if (!(await db.administration.count({ where: { reofferAt: { not: null } } }))) {
+      const last = await db.administration.findFirst({ where: { residentId: jaylen.id, status: "GIVEN", scheduledFor: { gte: startOfDay(now) }, order: { requiredVitals: "" } }, orderBy: { scheduledFor: "desc" } });
+      if (last) await db.administration.update({ where: { id: last.id }, data: { status: "REFUSED", reason: "Asleep, wouldn't wake", rightsChecked: false, observed: false, reofferAt: new Date(now.getTime() - 5 * 60000) } });
+    }
   }
 
   // ---------- Notes, incidents ----------

@@ -13,3 +13,17 @@ export async function switchHome(homeId: string) {
   await audit(user.id, "SWITCH_HOME", "Home", homeId);
   revalidatePath("/", "layout");
 }
+
+/** Chosen on the "Which house are you in?" screen right after sign-in. */
+export async function pickHouse(homeId: string) {
+  const { redirect } = await import("next/navigation");
+  await switchHome(homeId);
+  redirect("/");
+}
+
+/** For offline sync: who is signed in on this tablet right now. */
+export async function whoAmI() {
+  const { getUser } = await import("@/lib/auth");
+  const u = await getUser();
+  return u?.id ?? null;
+}

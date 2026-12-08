@@ -23,7 +23,7 @@ export default async function Passes() {
         actions={<Link href="/passes/new" className="btn-primary"><Plus size={16} /> Start a pass</Link>}
       />
       <div className="space-y-3">
-        {open.length === 0 ? <Empty icon="🏠">Everyone is home.</Empty> : open.map((p) => {
+        {open.length === 0 ? <Empty>Everyone is home.</Empty> : open.map((p) => {
           const overdue = p.expectedReturn < now;
           return (
             <Link key={p.id} href={`/passes/${p.id}`} className="card flex flex-wrap items-center gap-4 p-5 transition hover:shadow-lift">

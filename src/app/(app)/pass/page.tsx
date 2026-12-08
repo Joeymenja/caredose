@@ -5,7 +5,7 @@ import { getActiveHome } from "@/lib/homes";
 import { PageHeader, Avatar, Tag, residentName, Banner, Empty } from "@/components/ui";
 import { ProgressRing } from "@/components/progress-ring";
 import { fmtTime, PASS_WINDOW_MIN } from "@/lib/schedule";
-import { BellRing, Search } from "lucide-react";
+import { BellRing, Search, RotateCcw } from "lucide-react";
 
 export default async function PassList({ searchParams }: { searchParams: Promise<{ wing?: string; show?: string }> }) {
   const user = await requireUser();
@@ -17,13 +17,13 @@ export default async function PassList({ searchParams }: { searchParams: Promise
   let rows = board.rows.filter((r) => !wing || r.resident.wing === wing);
   if (show === "now") rows = rows.filter((r) => r.due || r.late || board.followUps.some((f) => f.residentId === r.resident.id));
   // Most urgent first: late, then due, then by next dose time.
-  rows = [...rows].sort((a, b) => (b.late - a.late) || (b.due - a.due) || ((a.next?.time.getTime() ?? 9e15) - (b.next?.time.getTime() ?? 9e15)));
+  rows = [...rows].sort((a, b) => (Number(a.resident.status === "AWAY") - Number(b.resident.status === "AWAY")) || (b.late - a.late) || (b.due - a.due) || ((a.next?.time.getTime() ?? 9e15) - (b.next?.time.getTime() ?? 9e15)));
   const needNow = board.rows.filter((r) => r.due || r.late).length;
 
   return (
     <>
       <PageHeader
-        eyebrow="Med pass"
+        eyebrow={home?.name ?? "Med pass"}
         title={needNow ? `${needNow} resident${needNow > 1 ? "s" : ""} waiting on meds` : "All caught up"}
         subtitle={`Tap a resident to start. Doses can be signed ${PASS_WINDOW_MIN} minutes before or after their time; after that they're marked late.`}
       />
@@ -39,49 +39,69 @@ export default async function PassList({ searchParams }: { searchParams: Promise
         </Link>
       )}
       <div className="no-print mb-5 flex flex-wrap items-center gap-2">
-        <Link href="/pass" className={!wing && !show ? "btn-primary btn-sm" : "btn-secondary btn-sm"}>Everyone</Link>
-        <Link href="/pass?show=now" className={show === "now" ? "btn-primary btn-sm" : "btn-secondary btn-sm"}>Needs meds now</Link>
+        <Link href="/pass" className={`chip ${!wing && !show ? "chip-on" : ""}`}>Everyone</Link>
+        <Link href="/pass?show=now" className={`chip ${show === "now" ? "chip-on" : ""}`}>Needs meds now</Link>
         {wings.length > 1 && wings.map((w) => (
-          <Link key={w} href={`/pass?wing=${encodeURIComponent(w)}`} className={wing === w ? "btn-primary btn-sm" : "btn-secondary btn-sm"}>{w}</Link>
+          <Link key={w} href={`/pass?wing=${encodeURIComponent(w)}`} className={`chip ${wing === w ? "chip-on" : ""}`}>{w}</Link>
         ))}
       </div>
-      {rows.length === 0 ? (
-        <Empty icon="✨">Nobody needs meds right now.</Empty>
-      ) : (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {rows.map(({ resident: r, due, late, done, total, next }) => {
-            const fu = board.followUps.filter((f) => f.residentId === r.id).length;
-            const ack = acks.filter((a) => a.residentId === r.id).length;
-            const away = r.status === "AWAY";
-            return (
-              <Link
-                key={r.id}
-                href={`/pass/${r.id}`}
-                data-resident={r.firstName}
-                className={`card relative flex items-center gap-3.5 overflow-hidden p-4 transition hover:-translate-y-0.5 hover:shadow-lift ${away ? "opacity-70" : ""}`}
-              >
-                {(late > 0 || due > 0) && <span className={`absolute inset-y-0 left-0 w-1.5 ${late ? "bg-rose-500" : "bg-amber-400"}`} />}
-                <Avatar photo={r.photo} first={r.firstName} last={r.lastName} color={r.avatarColor} size={54} />
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-[15px] font-extrabold">{residentName(r)}</div>
-                  <div className="text-xs text-slate-500">Room {r.room}{wings.length > 1 ? ` · ${r.wing}` : ""}</div>
-                  <div className="mt-2 flex flex-wrap gap-1">
-                    {away && <Tag tone="violet">On pass</Tag>}
-                    {late > 0 && <Tag tone="rose">{late} late</Tag>}
-                    {due > 0 && <Tag tone="amber">{due} due now</Tag>}
-                    {fu > 0 && <Tag tone="clay">PRN check</Tag>}
-                    {ack > 0 && <Tag tone="clay">Med changed</Tag>}
-                    {r.allergies !== "NKDA" && <Tag tone="rose" title={r.allergies}>Allergy</Tag>}
-                    {!late && !due && !away && next && <Tag>Next {fmtTime(next.time)}</Tag>}
-                    {!late && !due && !away && !next && total > 0 && <Tag tone="brand">Done for today</Tag>}
-                  </div>
-                </div>
-                <ProgressRing done={done} total={total} tone={late ? "#e11d48" : "#2f7358"} />
-              </Link>
-            );
-          })}
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div>
+          {rows.length === 0 ? (
+            <Empty>Nobody needs meds right now.</Empty>
+          ) : (
+            <ul className="card divide-y divide-slate-200/70 overflow-hidden p-0">
+              {rows.map(({ resident: r, due, late, done, total, next }) => {
+                const fu = board.followUps.filter((f) => f.residentId === r.id).length;
+                const ro = board.reoffers.filter((f) => f.residentId === r.id && f.reofferAt! <= new Date()).length;
+                const ack = acks.filter((a) => a.residentId === r.id).length;
+                const away = r.status === "AWAY";
+                return (
+                  <li key={r.id}>
+                    <Link href={`/pass/${r.id}`} data-resident={r.firstName} className={`flex min-h-[4.5rem] items-center gap-4 px-4 py-3 hover:bg-slate-100/70 ${away ? "opacity-70" : ""}`}>
+                      <Avatar photo={r.photo} first={r.firstName} last={r.lastName} color={r.avatarColor} size={48} />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-base font-medium text-slate-900">{residentName(r)}</div>
+                        <div className="mt-1 flex flex-wrap gap-1.5 text-xs">
+                          {away && <Tag tone="violet">On pass</Tag>}
+                          {late > 0 && <Tag tone="rose">{late} late</Tag>}
+                          {due > 0 && <Tag tone="amber">{due} due now</Tag>}
+                          {ro > 0 && <Tag tone="clay">Offer again</Tag>}
+                          {fu > 0 && <Tag tone="clay">PRN check</Tag>}
+                          {ack > 0 && <Tag tone="clay">Med changed</Tag>}
+                          {r.allergies !== "NKDA" && <Tag tone="rose" title={r.allergies}>Allergy</Tag>}
+                          {!late && !due && !away && next && <span className="text-slate-600">Next {fmtTime(next.time)}</span>}
+                          {!late && !due && !away && !next && total > 0 && <Tag tone="brand">Done for today</Tag>}
+                        </div>
+                      </div>
+                      <span className="hidden text-xs text-slate-500 sm:block">Room {r.room}{wings.length > 1 ? ` · ${r.wing}` : ""}</span>
+                      <ProgressRing done={done} total={total} tone={late ? "#ba1a1a" : "#3b6a55"} />
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </div>
-      )}
+        <aside className="space-y-3">
+          <h2 className="text-base font-medium text-slate-800">For whoever is on</h2>
+          {board.reoffers.length === 0 && board.followUps.length === 0 && <div className="card-filled p-4 text-sm text-slate-600">No re-offers or PRN checks waiting.</div>}
+          {board.reoffers.map((a) => (
+            <Link key={a.id} href={`/pass/${a.residentId}`} className="card-filled block p-4 text-sm hover:bg-slate-200/60">
+              <div className="flex items-center gap-1.5 font-medium text-clay-800"><RotateCcw size={15} /> Offer again {a.reofferAt! <= new Date() ? "now" : `at ${fmtTime(a.reofferAt!)}`}</div>
+              <div className="mt-0.5 text-slate-800">{residentName(a.resident)}: {a.order.drugName.split(" (")[0]}</div>
+              <div className="text-xs text-slate-600">{a.reason} at {fmtTime(a.recordedAt)} ({a.user.initials})</div>
+            </Link>
+          ))}
+          {board.followUps.map((f) => (
+            <Link key={f.id} href={`/pass/${f.residentId}`} className="card-filled block p-4 text-sm hover:bg-slate-200/60">
+              <div className="flex items-center gap-1.5 font-medium text-clay-800"><BellRing size={15} /> Did the PRN help?</div>
+              <div className="mt-0.5 text-slate-800">{residentName(f.resident)}: {f.order.drugName.split(" (")[0]}</div>
+              <div className="text-xs text-slate-600">Given {fmtTime(f.recordedAt)} · check was due {fmtTime(f.followUpDueAt!)}</div>
+            </Link>
+          ))}
+        </aside>
+      </div>
       <p className="mt-6 flex items-center gap-1.5 text-xs text-slate-500"><Search size={12} /> Tip: residents with doses late or due float to the top.</p>
     </>
   );

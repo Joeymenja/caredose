@@ -51,6 +51,7 @@ export function ResidentFields({ r, homes, activeHomeId }: { r?: Resident; homes
       <F label="Pharmacy" name="pharmacy" d={v("pharmacy")} />
       <F label="Emergency contact" name="emergencyContact" d={v("emergencyContact")} />
       <F label="Diet / swallowing notes" name="dietNotes" d={v("dietNotes")} wide />
+      <F label="How they like to take meds (shown at med pass)" name="passNotes" d={v("passNotes")} wide />
     </div>
   );
 }

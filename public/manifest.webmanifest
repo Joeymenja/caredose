@@ -1,0 +1,11 @@
+{
+  "name": "CareDose",
+  "short_name": "CareDose",
+  "description": "Medication records for behavioral health and group homes",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#fcf8f3",
+  "theme_color": "#3b6a55",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

@@ -41,3 +41,14 @@ export function can(role: string | undefined, permission: Permission) {
 
 /** Roles whose med assistance depends on a current medication training record. */
 export const NEEDS_MED_TRAINING: readonly string[] = ["BHT", "MEDTECH"];
+
+/**
+ * Roles that must use two-step sign-in for password logins (people who can change orders,
+ * users or settings from anywhere). Floor staff on a registered house tablet sign in with
+ * tablet + PIN, which is already two factors (something you have, something you know).
+ * Override with MFA_REQUIRED_ROLES="ADMIN,NURSE".
+ */
+export function mfaRequired(role: string) {
+  const list = (process.env.MFA_REQUIRED_ROLES ?? "ADMIN").split(",").map((r) => r.trim()).filter(Boolean);
+  return list.includes(role);
+}

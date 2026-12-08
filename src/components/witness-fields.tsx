@@ -1,7 +1,7 @@
 export function WitnessFields({ optional = false, title }: { optional?: boolean; title?: string }) {
   return (
-    <div className="rounded-2xl border border-violet-200 bg-violet-50/70 p-4">
-      <div className="mb-2 text-xs font-extrabold uppercase tracking-wider text-violet-800">
+    <div className="rounded-m3-md bg-slate-100 p-4">
+      <div className="mb-2 text-sm font-medium text-slate-800">
         {title ?? "Witness"} {optional ? "(optional)" : "(a second staff member signs too)"}
       </div>
       <div className="grid gap-2 sm:grid-cols-2">

@@ -1,3 +1,4 @@
+import { CircleCheck } from "lucide-react";
 import Link from "next/link";
 import { STATUS_LABELS } from "@/lib/schedule";
 
@@ -101,10 +102,10 @@ export function Section({ title, action, children, className = "" }: { title: Re
   );
 }
 
-export function Empty({ children, icon = "🌿" }: { children: React.ReactNode; icon?: string }) {
+export function Empty({ children, icon }: { children: React.ReactNode; icon?: React.ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-1.5 rounded-2xl border border-dashed border-slate-300 bg-slate-50/50 px-6 py-8 text-center text-sm text-slate-500">
-      <span className="text-2xl" aria-hidden>{icon}</span>
+    <div className="flex flex-col items-center gap-2 rounded-m3-lg bg-slate-100/70 px-6 py-8 text-center text-sm text-slate-600">
+      <span className="text-brand-700" aria-hidden>{icon ?? <CircleCheck size={24} />}</span>
       {children}
     </div>
   );

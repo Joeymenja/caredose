@@ -27,7 +27,7 @@ export default async function Injections() {
         title="Long-acting injections"
         subtitle="Monthly and every-few-weeks shots given at the clinic or by the nurse. Missing one can mean a relapse, so CareDose counts down and flags them early."
       />
-      {list.length === 0 ? <Empty icon="💉">No long-acting injections in this home.</Empty> : (
+      {list.length === 0 ? <Empty>No long-acting injections in this home.</Empty> : (
         <div className="grid gap-4 lg:grid-cols-2">
           {list.map((i) => {
             const pct = Math.max(0, Math.min(1, 1 - i.daysLeft / i.interval));

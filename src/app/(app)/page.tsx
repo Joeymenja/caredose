@@ -1,205 +1,162 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { db } from "@/lib/db";
-import { getPassBoard, pendingAcks } from "@/lib/queries";
-import { getActiveHome, HOME_TYPES } from "@/lib/homes";
-import { PageHeader, Stat, Avatar, Empty, Tag, residentName, Section, Banner } from "@/components/ui";
-import { fmtDateTime, fmtTime, fmtDate } from "@/lib/schedule";
+import { getActiveHome } from "@/lib/homes";
+import { getCatchUp } from "@/lib/catchup";
+import { signInProblems } from "@/lib/security-alerts";
 import { can } from "@/lib/roles";
-import { ArrowRight, BellRing, Syringe, Luggage, Pill, Clock3, ShieldCheck, GraduationCap } from "lucide-react";
+import { AckButton } from "@/components/record-dose";
+import { residentName } from "@/components/ui";
+import { fmtDateTime, fmtTime } from "@/lib/schedule";
+import { ArrowRight, BellRing, CircleAlert, Pill, Luggage, MessageSquareText, KeyRound, TriangleAlert, Ban } from "lucide-react";
 
-function ago(d: Date) {
-  const m = Math.round((new Date().getTime() - d.getTime()) / 60000);
-  if (m < 60) return `${m} min ago`;
-  const h = Math.round(m / 60);
-  return h < 36 ? `${h} hr ago` : `${Math.round(h / 24)} days ago`;
-}
+const RESULT = { EFFECTIVE: "helped", PARTIAL: "helped a little", NOT_EFFECTIVE: "didn't help" } as Record<string, string>;
+const short = (d: string) => d.split(" (")[0];
 
-export default async function Today({ searchParams }: { searchParams: Promise<{ denied?: string }> }) {
+/** "Since you were last here": the first screen after picking a house. */
+export default async function CatchUp() {
   const user = await requireUser();
-  const { denied } = await searchParams;
   const home = await getActiveHome(user);
-  const homeId = home?.id ?? "__none__";
-  const board = await getPassBoard(homeId);
-  const acks = await pendingAcks(user.id, homeId);
-  const notes = await db.shiftNote.findMany({
-    where: { OR: [{ resident: { homeId } }, { residentId: null, user: { homes: { some: { homeId } } } }] },
-    take: 5, orderBy: { createdAt: "desc" }, include: { user: true, resident: true },
-  });
-  const lastCount = await db.shiftCount.findFirst({
-    where: { lines: { some: { order: { resident: { homeId } } } } },
-    orderBy: { createdAt: "desc" }, include: { outgoing: true, incoming: true },
-  });
-  const passes = await db.leavePass.findMany({ where: { returnedAt: null, resident: { homeId } }, include: { resident: true }, orderBy: { expectedReturn: "asc" } });
-  const soon = new Date(new Date().getTime() + 30 * 86400000);
-  const expiring = can(user.role, "manageTraining")
-    ? await db.trainingRecord.findMany({ where: { expiresAt: { lte: soon }, user: { active: true, homes: { some: { homeId } } } }, include: { user: true }, orderBy: { expiresAt: "asc" } })
-    : [];
-  // Only the newest record per person+kind matters.
-  const latest = new Map<string, (typeof expiring)[number]>();
-  for (const t of expiring) {
-    const newer = await db.trainingRecord.findFirst({ where: { userId: t.userId, kind: t.kind, completedAt: { gt: t.completedAt } } });
-    if (!newer) latest.set(`${t.userId}:${t.kind}`, t);
-  }
-  const trainingAlerts = [...latest.values()];
-
-  const attention = board.rows.filter((r) => r.late > 0 || r.due > 0);
-  const injSoon = board.injections.filter((i) => i.daysLeft <= 3);
+  if (!home) return null;
+  const c = await getCatchUp(user, home.id);
+  const sec = can(user.role, "viewAudit") ? await signInProblems() : null;
+  const nothing = !c.acks.length && !c.missed.length && !c.prns.length && !c.notTaken.length && !c.passes.length && !c.notes.length && !c.incidents.length;
   const hour = new Date().getHours();
-  const greeting = hour < 5 ? "Working late" : hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
-  const census = board.rows.length;
-  const nothing = attention.length + board.followUps.length + acks.length + injSoon.length === 0;
+  const hello = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
 
   return (
     <>
-      {denied && <div className="mb-4"><Banner tone="amber">Your role doesn&apos;t have access to that page.</Banner></div>}
-      <PageHeader
-        eyebrow={home ? `${home.name} · ${HOME_TYPES[home.type]?.short} · ${census} residents in house` : undefined}
-        title={`${greeting}, ${user.name.split(" ")[0]}.`}
-        subtitle={nothing ? "Everything's caught up. Take a breath." : "Here's what needs you right now. Most urgent first."}
-        actions={<Link href="/pass" className="btn-primary"><Pill size={16} /> Start med pass</Link>}
-      />
-
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
-        <Stat label="Due now" value={board.totals.due} tone={board.totals.due ? "amber" : "slate"} href="/pass" />
-        <Stat label="Late" value={board.totals.late} tone={board.totals.late ? "rose" : "slate"} href="/pass" />
-        <Stat label="Documented" value={`${board.totals.given}/${board.totals.scheduled}`} tone="brand" hint="today so far" />
-        <Stat label="PRN checks" value={board.totals.followUps} tone={board.totals.followUps ? "clay" : "slate"} href="/pass" hint="effectiveness due" />
-        <Stat label="Injections" value={board.totals.injectionsDue} tone={board.totals.injectionsDue ? "clay" : "slate"} href="/injections" hint="due in 3 days" />
-        <Stat label="Low stock" value={board.totals.lowStock} tone={board.totals.lowStock ? "rose" : "slate"} href="/inventory" hint="reorder" />
+      <div className="mb-6 flex flex-wrap items-center gap-4 rounded-m3-xl bg-slate-100 p-6">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-[28px] leading-9 font-normal">{hello}, {user.name.split(" ")[0]}</h1>
+          <p className="mt-1 text-sm text-slate-700">Here&apos;s what happened in {home.name} since {fmtDateTime(c.since)}. {c.acks.length ? "Read the changes first." : ""}</p>
+        </div>
+        <Link href="/pass" className="btn-primary">Go to residents <ArrowRight size={18} /></Link>
       </div>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-3">
-        <Section title="Needs you" className="lg:col-span-2">
-          {nothing ? (
-            <Empty icon="☀️">Nothing due right now. The next dose is {board.rows.flatMap((r) => r.next ? [r.next.time] : []).sort((a, b) => a.getTime() - b.getTime())[0] ? `at ${fmtTime(board.rows.flatMap((r) => r.next ? [r.next.time] : []).sort((a, b) => a.getTime() - b.getTime())[0])}` : "tomorrow"}.</Empty>
-          ) : (
-            <ul className="-mx-2 divide-y divide-slate-100">
-              {acks.length > 0 && (
-                <li>
-                  <Link href="/pass/changes" className="flex items-center gap-3 rounded-xl px-2 py-3 hover:bg-slate-50">
-                    <span className="flex h-9 w-9 items-center justify-center rounded-full bg-clay-100 text-clay-700"><BellRing size={17} /></span>
-                    <div className="flex-1 text-sm">
-                      <div className="font-bold">{acks.length} medication change{acks.length > 1 ? "s" : ""} to review</div>
-                      <div className="text-slate-500">{acks.slice(0, 2).map((a) => `${a.resident.firstName}: ${a.drugName.split(" (")[0]}`).join(" · ")}{acks.length > 2 ? " …" : ""}</div>
-                    </div>
-                    <Tag tone="clay">Review</Tag>
-                    <ArrowRight size={16} className="text-slate-400" />
-                  </Link>
-                </li>
-              )}
-              {attention.filter((r) => r.late).map((r) => <ResidentRow key={r.resident.id} r={r} />)}
-              {board.followUps.map((f) => (
-                <li key={f.id}>
-                  <Link href={`/pass/${f.residentId}`} className="flex items-center gap-3 rounded-xl px-2 py-3 hover:bg-slate-50">
-                    <Avatar photo={f.resident.photo} first={f.resident.firstName} last={f.resident.lastName} color={f.resident.avatarColor} size={36} />
-                    <div className="flex-1 text-sm">
-                      <div className="font-bold">{residentName(f.resident)}</div>
-                      <div className="text-slate-500">How did the {f.order.drugName.split(" (")[0]} work? Check was due {fmtTime(f.followUpDueAt!)}</div>
-                    </div>
-                    <Tag tone="clay">PRN check</Tag>
-                    <ArrowRight size={16} className="text-slate-400" />
-                  </Link>
-                </li>
-              ))}
-              {attention.filter((r) => !r.late).map((r) => <ResidentRow key={r.resident.id} r={r} />)}
-              {injSoon.map((i) => (
-                <li key={i.order.id}>
-                  <Link href="/injections" className="flex items-center gap-3 rounded-xl px-2 py-3 hover:bg-slate-50">
-                    <span className="flex h-9 w-9 items-center justify-center rounded-full bg-violet-100 text-violet-700"><Syringe size={17} /></span>
-                    <div className="flex-1 text-sm">
-                      <div className="font-bold">{residentName(i.resident)}: {i.order.drugName.split(" (")[0]}</div>
-                      <div className="text-slate-500">Injection {i.daysLeft < 0 ? `overdue by ${-i.daysLeft} day${i.daysLeft === -1 ? "" : "s"}` : i.daysLeft === 0 ? "due today" : `due ${fmtDate(i.due)}`}</div>
-                    </div>
-                    <Tag tone={i.daysLeft < 0 ? "rose" : "violet"}>{i.daysLeft < 0 ? "Overdue" : i.daysLeft === 0 ? "Today" : `${i.daysLeft}d`}</Tag>
-                    <ArrowRight size={16} className="text-slate-400" />
-                  </Link>
+      <div className="grid gap-3 lg:grid-cols-2">
+        {c.acks.length > 0 && (
+          <Card tone="attention" icon={<BellRing size={18} />} title={`${c.acks.length} order change${c.acks.length > 1 ? "s" : ""} to read`} wide>
+            <ul className="space-y-2">
+              {c.acks.map((a) => (
+                <li key={a.id} className="rounded-m3-md bg-paper/80 px-3 py-2.5">
+                  <div className="font-semibold">{residentName(a.resident)} · {a.drugName} {a.strength}</div>
+                  <div className="text-sm text-slate-700">{a.changeSummary}{a.prescriber ? ` · ${a.prescriber}` : ""} · {fmtDateTime(a.changedAt)}</div>
                 </li>
               ))}
             </ul>
-          )}
-        </Section>
+            <div className="mt-3"><AckButton orderIds={c.acks.map((a) => a.id)} label={c.acks.length > 1 ? `I've read all ${c.acks.length}` : "I've read it"} className="btn bg-clay-600 text-white hover:bg-clay-700" /></div>
+          </Card>
+        )}
 
-        <div className="space-y-6">
-          <Section title="Handoff notes" action={<Link href="/notes" className="text-xs font-bold text-brand-700 hover:underline">All notes</Link>}>
-            {notes.length === 0 ? <Empty>No notes yet.</Empty> : (
-              <ul className="space-y-3.5">
-                {notes.map((n) => (
-                  <li key={n.id} className={`border-l-2 pl-3 text-sm ${n.priority === "HIGH" ? "border-clay-500" : "border-slate-200"}`}>
-                    <div className="flex items-center gap-2 text-xs text-slate-500">
-                      <span className="initials text-base">{n.user.initials}</span> {ago(n.createdAt)}
-                      {n.priority === "HIGH" && <Tag tone="clay">Important</Tag>}
-                    </div>
-                    {n.resident && <div className="font-bold text-slate-800">{residentName(n.resident)}</div>}
-                    <p className="line-clamp-3 text-slate-700">{n.body}</p>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Section>
+        {c.missed.length > 0 && (
+          <Card tone="error" icon={<CircleAlert size={18} />} title={`${c.missed.length} dose${c.missed.length > 1 ? "s" : ""} never signed`} wide>
+            <p className="mb-2 text-sm">Not marked taken or not taken. If it was given, the person who gave it can add a late entry with a reason on the resident&apos;s screen. Otherwise report it as a med error.</p>
+            <ul className="divide-y divide-rose-200/70">
+              {c.missed.slice(0, 8).map((m) => (
+                <li key={m.order.id + m.time.toISOString()} className="flex flex-wrap items-center gap-x-3 py-2 text-sm">
+                  <span className="w-36 font-semibold tabular-nums">{fmtDateTime(m.time)}</span>
+                  <span className="flex-1">{residentName(m.order.resident)} · {short(m.order.drugName)} {m.order.strength}</span>
+                  <Link href={`/pass/${m.order.residentId}`} className="font-semibold underline">Open</Link>
+                </li>
+              ))}
+            </ul>
+            {c.missed.length > 8 && <div className="mt-1 text-xs">And {c.missed.length - 8} more. See Reports for the full list.</div>}
+            <div className="mt-3"><Link href="/incidents/new?type=MED_ERROR" className="btn-sm btn bg-rose-700 text-white hover:bg-rose-800">Report a med error</Link></div>
+          </Card>
+        )}
 
-          {passes.length > 0 && (
-            <Section title={<span className="flex items-center gap-2"><Luggage size={18} className="text-slate-400" /> Out on pass</span>}>
-              <ul className="space-y-2 text-sm">
-                {passes.map((p) => (
-                  <li key={p.id} className="flex items-center gap-2">
-                    <Avatar first={p.resident.firstName} last={p.resident.lastName} color={p.resident.avatarColor} photo={p.resident.photo} size={30} />
-                    <div className="flex-1">
-                      <div className="font-bold">{p.resident.firstName} {p.resident.lastName}</div>
-                      <div className="text-xs text-slate-500">Back {fmtDateTime(p.expectedReturn)}</div>
-                    </div>
-                    <Link href={`/passes/${p.id}`} className="btn-secondary btn-sm">Return</Link>
-                  </li>
-                ))}
-              </ul>
-            </Section>
-          )}
+        {sec && (sec.locked.length > 0 || sec.failed >= 5) && (
+          <Card tone="error" icon={<TriangleAlert size={18} />} title="Sign-in problems" wide>
+            <p className="text-sm text-slate-800">
+              {sec.failed} failed sign-in{sec.failed === 1 ? "" : "s"} in the last 24 hours.
+              {sec.locked.length > 0 && <> Locked right now: {sec.locked.map((u) => u.name).join(", ")}.</>} If nobody expected this, check the <Link href="/admin/audit" className="font-medium underline">audit trail</Link>.
+            </p>
+          </Card>
+        )}
+        <Card icon={<KeyRound size={18} />} title={c.keys ? `The med keys are with ${c.keys.user.id === user.id ? "you" : c.keys.user.name}` : "No key count yet"}>
+          <p className="text-sm text-slate-700">
+            {c.keys ? <>Counted {fmtDateTime(c.keys.at)}, handed over by {c.keys.from.name}{c.keys.discrepancies ? <b className="text-rose-800"> with {c.keys.discrepancies} count off</b> : ", everything matched"}.</> : "Count the controlled meds together when the keys change hands."}
+          </p>
+          {c.keys?.user.id !== user.id && <Link href="/keys" className="btn-tonal btn-sm mt-3">Count and take the keys</Link>}
+        </Card>
 
-          <Section title={<span className="flex items-center gap-2"><ShieldCheck size={18} className="text-slate-400" /> Controlled count</span>}>
-            {lastCount ? (
-              <p className="text-sm text-slate-700">
-                Last counted <b>{ago(lastCount.createdAt)}</b> by <span className="initials text-base">{lastCount.outgoing.initials}</span> and <span className="initials text-base">{lastCount.incoming.initials}</span>.{" "}
-                {lastCount.discrepancies ? <span className="font-bold text-rose-600">{lastCount.discrepancies} didn&apos;t match.</span> : <span className="font-semibold text-brand-700">Everything matched.</span>}
-              </p>
-            ) : (
-              <p className="text-sm text-slate-500">No count recorded yet. Count whenever the med keys change hands.</p>
-            )}
-            <Link href="/controlled/count" className="btn-secondary btn-sm mt-3"><Clock3 size={13} /> Count now</Link>
-          </Section>
+        {c.prns.length > 0 && (
+          <Card icon={<Pill size={18} />} title={`${c.prns.length} PRN${c.prns.length > 1 ? "s" : ""} given`}>
+            <ul className="space-y-1.5 text-sm">
+              {c.prns.slice(0, 6).map((p) => (
+                <li key={p.id}>
+                  <b>{p.resident.firstName}</b> · {short(p.order.drugName)} at {fmtTime(p.recordedAt)} by {p.user.initials}{p.reason ? ` for ${p.reason.toLowerCase()}` : ""}.{" "}
+                  {p.followUpResult ? <span className="text-slate-700">It {RESULT[p.followUpResult]}{p.prnBefore != null && p.prnAfter != null ? ` (${p.prnBefore} to ${p.prnAfter})` : ""}.</span> : <span className="font-semibold text-clay-700">Follow-up still open.</span>}
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
 
-          {trainingAlerts.length > 0 && (
-            <Section title={<span className="flex items-center gap-2"><GraduationCap size={18} className="text-slate-400" /> Training due</span>} action={<Link href="/admin/training" className="text-xs font-bold text-brand-700 hover:underline">Manage</Link>}>
-              <ul className="space-y-1.5 text-sm">
-                {trainingAlerts.slice(0, 5).map((t) => (
-                  <li key={t.id} className="flex items-center justify-between gap-2">
-                    <span><b>{t.user.name.split(",")[0]}</b> · {TRAINING_SHORT[t.kind] ?? t.kind}</span>
-                    <Tag tone={t.expiresAt! < new Date() ? "rose" : "amber"}>{t.expiresAt! < new Date() ? "Expired" : `Due ${fmtDate(t.expiresAt!)}`}</Tag>
-                  </li>
-                ))}
-              </ul>
-            </Section>
-          )}
-        </div>
+        {c.notTaken.length > 0 && (
+          <Card icon={<Ban size={18} />} title={`${c.notTaken.length} dose${c.notTaken.length > 1 ? "s" : ""} not taken`}>
+            <ul className="space-y-1.5 text-sm">
+              {c.notTaken.slice(0, 6).map((a) => (
+                <li key={a.id}><b>{a.resident.firstName}</b> · {short(a.order.drugName)} {fmtTime(a.scheduledFor!)} · {a.status.toLowerCase()}{a.reason ? `: ${a.reason}` : ""}{a.reofferAt && !a.reofferClosedAt ? <span className="font-semibold text-clay-700"> · re-offer at {fmtTime(a.reofferAt)}</span> : ""}</li>
+              ))}
+            </ul>
+          </Card>
+        )}
+
+        {c.passes.length > 0 && (
+          <Card icon={<Luggage size={18} />} title="Home passes">
+            <ul className="space-y-1.5 text-sm">
+              {c.passes.map((p) => (
+                <li key={p.id}>
+                  <b>{residentName(p.resident)}</b>{" "}
+                  {p.returnedAt ? <>came back {fmtDateTime(p.returnedAt)}{p.inBy ? `, checked in by ${p.inBy.name}` : ""}.</> : <>is out at {p.destination}, back {fmtDateTime(p.expectedReturn)}. {p.meds.length} med{p.meds.length === 1 ? "" : "s"} sent, counted by {p.outBy.name}.</>}
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+
+        {c.incidents.length > 0 && (
+          <Card icon={<TriangleAlert size={18} />} title={`${c.incidents.length} incident${c.incidents.length > 1 ? "s" : ""}`}>
+            <ul className="space-y-1.5 text-sm">
+              {c.incidents.map((i) => (
+                <li key={i.id}><Link className="underline" href={`/incidents/${i.id}`}>{residentName(i.resident)} · {i.type.replace("_", " ").toLowerCase()}</Link> · {fmtDateTime(i.occurredAt)} · {i.status === "OPEN" ? "open" : "closed"}</li>
+              ))}
+            </ul>
+          </Card>
+        )}
+
+        {c.notes.length > 0 && (
+          <Card tone="info" icon={<MessageSquareText size={18} />} title="Notes from staff" wide>
+            <ul className="space-y-2.5">
+              {c.notes.map((n) => (
+                <li key={n.id} className="text-[15px] leading-6">
+                  <div className="text-xs font-semibold text-sky-900">{n.user.name} · {fmtDateTime(n.createdAt)}{n.resident ? ` · about ${n.resident.firstName}` : ""}{n.priority === "HIGH" ? " · important" : ""}</div>
+                  {n.body}
+                </li>
+              ))}
+            </ul>
+            <Link href="/notes" className="btn-text btn-sm mt-2">Leave a note</Link>
+          </Card>
+        )}
+
+        {nothing && <Card title="All quiet" wide><p className="text-sm text-slate-700">Nothing changed while you were away. Go to residents to see what&apos;s due.</p></Card>}
       </div>
     </>
   );
 }
 
-const TRAINING_SHORT: Record<string, string> = { MED_ASSIST: "Med assistance", CPR: "CPR", FIRST_AID: "First aid", TB: "TB test", FINGERPRINT: "Fingerprint card", CPI: "De-escalation", ORIENTATION: "Orientation" };
-
-function ResidentRow({ r }: { r: Awaited<ReturnType<typeof getPassBoard>>["rows"][number] }) {
+function Card({ title, icon, children, tone = "plain", wide = false }: { title: string; icon?: React.ReactNode; children: React.ReactNode; tone?: "plain" | "attention" | "error" | "info"; wide?: boolean }) {
+  const t = {
+    plain: "bg-slate-100 text-slate-900",
+    attention: "bg-clay-50 text-slate-900 ring-2 ring-clay-600",
+    error: "bg-rose-50 text-rose-950",
+    info: "bg-sky-50 text-sky-950",
+  }[tone];
   return (
-    <li>
-      <Link href={`/pass/${r.resident.id}`} className="flex items-center gap-3 rounded-xl px-2 py-3 hover:bg-slate-50">
-        <Avatar photo={r.resident.photo} first={r.resident.firstName} last={r.resident.lastName} color={r.resident.avatarColor} size={36} />
-        <div className="flex-1 text-sm">
-          <div className="font-bold">{residentName(r.resident)}</div>
-          <div className="text-slate-500">Room {r.resident.room} · {r.slots.filter((s) => s.state === "LATE" || s.state === "DUE").length} dose{r.late + r.due > 1 ? "s" : ""} waiting</div>
-        </div>
-        {r.late > 0 && <Tag tone="rose">{r.late} late</Tag>}
-        {r.due > 0 && <Tag tone="amber">{r.due} due</Tag>}
-        <ArrowRight size={16} className="text-slate-400" />
-      </Link>
-    </li>
+    <section className={`rounded-m3-lg p-5 ${t} ${wide ? "lg:col-span-2" : ""}`}>
+      <h2 className="mb-2 flex items-center gap-2 text-base font-semibold">{icon}{title}</h2>
+      {children}
+    </section>
   );
 }

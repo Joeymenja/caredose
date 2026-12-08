@@ -2,13 +2,15 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser, medTrainingStatus } from "@/lib/auth";
 import { can } from "@/lib/roles";
-import { getResidentPass, pendingAcks } from "@/lib/queries";
+import { getResidentPass, pendingAcks, openReoffers } from "@/lib/queries";
+import { CardScanner } from "@/components/card-scanner";
+import { PassProvider, AssistCheck, QuickDose, TookAll, DismissReoffer } from "@/components/quick-dose";
 import { assertResidentAccess, HOME_TYPES } from "@/lib/homes";
 import { Avatar, StatusBadge, Tag, residentName, Banner, Empty } from "@/components/ui";
 import { RecordDose, FollowUpForm, VoidButton, AckButton } from "@/components/record-dose";
 import { age, fmtDateTime, fmtTime, PASS_WINDOW_MIN, vitalsSummary, VITAL_LABELS } from "@/lib/schedule";
 import { HIGH_ALERT } from "@/lib/high-alert";
-import { ArrowLeft, AlertOctagon, BellRing, Syringe, Luggage, Eye } from "lucide-react";
+import { ArrowLeft, AlertOctagon, BellRing, Syringe, Luggage, Eye, MessageCircleHeart, RotateCcw } from "lucide-react";
 
 type Data = NonNullable<Awaited<ReturnType<typeof getResidentPass>>>;
 type Sched = Data["scheduled"][number];
@@ -32,6 +34,14 @@ export default async function ResidentPass({ params }: { params: Promise<{ resid
   const later = scheduled.filter((s) => s.state === "UPCOMING" || s.state === "ON_HOLD");
   const done = scheduled.filter((s) => !["DUE", "LATE", "UPCOMING", "ON_HOLD"].includes(s.state));
 
+  const reoffers = r.homeId ? (await openReoffers(r.homeId)).filter((a) => a.residentId === r.id) : [];
+  const needsFullForm = (o: Sched["order"]) => !!(o.requiredVitals || o.holdPulseBelow || o.holdSbpBelow || o.holdBgBelow);
+  const blockedReason = (orderId: string) => (ackIds.has(orderId) ? "Read the change above first." : onPass ? "Out on a home pass." : undefined);
+  const quick = (s: Sched) => (
+    <QuickDose orderId={s.order.id} drug={s.order.drugName.split(" (")[0]} scheduledFor={s.time.toISOString()} late={s.state === "LATE"} disabledReason={blockedReason(s.order.id)} />
+  );
+  const tookAll = now.filter((s) => s.state === "DUE" && !needsFullForm(s.order) && !blockedReason(s.order.id)).map((s) => ({ orderId: s.order.id, drug: s.order.drugName.split(" (")[0], scheduledFor: s.time.toISOString() }));
+
   const doseProps = (s: Sched) => ({
     orderId: s.order.id,
     drug: s.order.drugName.split(" (")[0],
@@ -49,7 +59,7 @@ export default async function ResidentPass({ params }: { params: Promise<{ resid
   });
 
   return (
-    <>
+    <PassProvider selfAdmin={r.selfAdminLevel === "INDEPENDENT"} userId={user.id} initials={user.initials}>
       <Link href="/pass" className="no-print inline-flex items-center gap-1 text-sm font-bold text-brand-700 hover:underline"><ArrowLeft size={15} /> Everyone</Link>
 
       {/* Identity: confirm the right person before every pass */}
@@ -84,6 +94,14 @@ export default async function ResidentPass({ params }: { params: Promise<{ resid
       </div>
 
       <div className="mt-4 space-y-3">
+        {r.passNotes && (
+          <div className="card-filled flex gap-3 p-4 text-sm text-slate-800">
+            <MessageCircleHeart size={18} className="mt-0.5 shrink-0 text-brand-700" />
+            <div><b className="font-medium">How {r.preferredName || r.firstName} likes to take meds: </b>{r.passNotes}</div>
+          </div>
+        )}
+        {canGive && (now.length > 0 || reoffers.length > 0 || prn.length > 0) && !onPass && <AssistCheck name={r.preferredName || r.firstName} photoHint={!!r.photo} />}
+        {canGive && !onPass && <CardScanner name={r.preferredName || r.firstName} orders={r.orders.map((o) => ({ id: o.id, drug: `${o.drugName} ${o.strength}`, ndc: o.ndc }))} />}
         {activePass && (
           <Banner tone="sky">
             <div className="flex flex-wrap items-center gap-2">
@@ -118,8 +136,31 @@ export default async function ResidentPass({ params }: { params: Promise<{ resid
       </div>
 
       <DoseGroup title="Now" subtitle={now.length ? "Due or overdue" : undefined} empty={later.length ? `Nothing due right now. Next at ${fmtTime(later[0].time)}.` : "Nothing due right now."}>
-        {now.map((s) => <DoseCard key={key(s)} s={s} user={user} canGive={canGive}><RecordDose {...doseProps(s)} /></DoseCard>)}
+        {now.map((s) => <DoseCard key={key(s)} s={s} user={user} canGive={canGive}>{canGive && (needsFullForm(s.order) ? <RecordDose {...doseProps(s)} /> : quick(s))}</DoseCard>)}
       </DoseGroup>
+      {canGive && tookAll.length > 1 && <div className="mt-3"><TookAll items={tookAll} /></div>}
+
+      {reoffers.length > 0 && (
+        <section className="mt-8">
+          <h2 className="mb-3 flex items-center gap-2 text-xl"><RotateCcw size={20} className="text-clay-700" /> Offer again</h2>
+          <div className="space-y-3">
+            {reoffers.map((a) => (
+              <div key={a.id} className="card p-5">
+                <DrugLine o={a.order} />
+                <div className="text-sm text-slate-600">
+                  {a.order.doseText} · not taken at {fmtTime(a.recordedAt)} ({a.reason}) by {a.user.initials} · re-offer {a.reofferAt! <= new Date() ? <b className="text-clay-700">now</b> : <>at {fmtTime(a.reofferAt!)}</>}
+                </div>
+                {canGive && !onPass && (
+                  <div className="mt-3 flex flex-wrap items-start gap-3">
+                    <QuickDose orderId={a.orderId} drug={a.order.drugName.split(" (")[0]} scheduledFor={a.scheduledFor?.toISOString() ?? null} reofferOf={a.id} disabledReason={ackIds.has(a.orderId) ? "Read the change above first." : undefined} />
+                    <DismissReoffer adminId={a.id} />
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {prn.length > 0 && (
         <section className="mt-8">
@@ -206,7 +247,7 @@ export default async function ResidentPass({ params }: { params: Promise<{ resid
         </DoseGroup>
       )}
       {scheduled.length === 0 && prn.length === 0 && <div className="mt-8"><Empty>No medications on file for today.</Empty></div>}
-    </>
+    </PassProvider>
   );
 }
 
@@ -223,7 +264,7 @@ function DoseGroup({ title, subtitle, children, empty }: { title: string; subtit
         <h2 className="text-xl font-semibold">{title}</h2>
         {subtitle && <span className="text-sm text-slate-500">{subtitle}</span>}
       </div>
-      {arr.filter(Boolean).length === 0 && empty ? <Empty icon="⏳">{empty}</Empty> : <div className="space-y-3">{children}</div>}
+      {arr.filter(Boolean).length === 0 && empty ? <Empty>{empty}</Empty> : <div className="space-y-3">{children}</div>}
     </section>
   );
 }
@@ -263,6 +304,7 @@ function DoseCard({ s, children, canGive }: { s: Sched; user: { initials: string
           <div className="text-sm text-slate-600">
             {o.doseText}{o.form !== "tablet" && !o.doseText.includes(o.form) ? ` (${o.form})` : ""} · {o.route} · {o.frequencyText}{o.indication && <> · for {lc(o.indication)}</>}
           </div>
+          {o.appearance && !admin && <div className="mt-1 text-sm text-slate-700">Looks like: {o.appearance}</div>}
           {o.instructions && !admin && <Instructions text={o.instructions} />}
           {(o.holdPulseBelow || o.holdSbpBelow || o.holdBgBelow) && !admin && (
             <div className="mt-1 text-xs font-semibold text-sky-800">

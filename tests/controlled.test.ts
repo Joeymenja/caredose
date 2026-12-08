@@ -57,4 +57,14 @@ describe("handoff count", () => {
     expect(await db.shiftNote.count({ where: { priority: "HIGH" } })).toBe(1);
     expect((await db.shiftCount.findFirstOrThrow()).discrepancies).toBe(1);
   });
+
+  it("records who takes the keys, either direction", async () => {
+    const base = { [`count_${order.id}`]: "20", witnessUser: "witness", witnessPass: "pw123456" };
+    await submitShiftCount(undefined, fd({ ...base, direction: "taking" }));
+    let c = await db.shiftCount.findFirstOrThrow({ orderBy: { createdAt: "desc" }, include: { incoming: true } });
+    expect(c.incoming.username).toBe("tech");
+    await submitShiftCount(undefined, fd({ ...base, direction: "handing" }));
+    c = await db.shiftCount.findFirstOrThrow({ orderBy: { createdAt: "desc" }, include: { incoming: true } });
+    expect(c.incoming.username).toBe("witness");
+  });
 });

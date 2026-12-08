@@ -65,6 +65,7 @@ export default async function ResidentPage({ params }: { params: Promise<{ id: s
           <Link href={`/residents/${r.id}/care-plan`} className="btn-secondary btn-sm">Care plan</Link>
           {r.status === "ACTIVE" && <Link href={`/passes/new?r=${r.id}`} className="btn-secondary btn-sm">Start home pass</Link>}
           <Link href={`/incidents/new?resident=${r.id}`} className="btn-secondary btn-sm">Report incident</Link>
+          {manage && <a href={`/api/residents/${r.id}/export`} className="btn-text btn-sm" download>Download full record</a>}
         </div>
       </div>
 

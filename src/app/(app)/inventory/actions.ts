@@ -85,17 +85,24 @@ export async function submitShiftCount(_: FormState, form: FormData): Promise<Fo
     const note = String(form.get("note") ?? "").trim();
     if (discrepancies && !note) return { error: `${discrepancies} count(s) don't match. Explain in the note; the nurse/administrator will be alerted.` };
 
+    // Either person can hold the tablet: the signed-in user is taking the keys or handing them over.
+    const taking = String(form.get("direction") ?? "handing") === "taking";
     const count = await db.shiftCount.create({
-      data: { outgoingId: user.id, incomingId: witness.id, discrepancies, note: note || null, lines: { create: lines } },
+      data: {
+        homeId: home?.id ?? null,
+        outgoingId: taking ? witness.id : user.id,
+        incomingId: taking ? user.id : witness.id,
+        discrepancies, note: note || null, lines: { create: lines },
+      },
     });
-    await audit(user.id, "SHIFT_COUNT", "ShiftCount", count.id, { witness: witness.username, discrepancies, lines });
+    await audit(user.id, "SHIFT_COUNT", "ShiftCount", count.id, { witness: witness.username, keysTo: taking ? user.username : witness.username, discrepancies, lines });
     if (discrepancies) {
       await db.shiftNote.create({
         data: { userId: user.id, priority: "HIGH", body: `Narcotic count discrepancy (${discrepancies} item${discrepancies > 1 ? "s" : ""}). Counted with ${witness.name}. ${note}` },
       });
     }
     revalidatePath("/", "layout");
-    return { message: discrepancies ? `Count saved with ${discrepancies} discrepancies. A high-priority shift note was posted.` : "Count saved. Everything matched." };
+    return { message: discrepancies ? `Count saved with ${discrepancies} discrepancies. A high-priority note was posted and the nurse will see it.` : `Count saved. Everything matched. The keys are with ${taking ? user.name : witness.name}.` };
   } catch (e) {
     return { error: errMsg(e) };
   }
