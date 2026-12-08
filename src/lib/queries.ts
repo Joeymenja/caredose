@@ -36,7 +36,7 @@ export async function getPassBoard(homeId: string | null | undefined, now = new 
   });
 
   const followUps = await db.administration.findMany({
-    where: { voidedAt: null, status: "GIVEN", followUpDueAt: { not: null, lte: now }, followUpAt: null, resident: { status: { not: "DISCHARGED" }, homeId: home } },
+    where: { voidedAt: null, status: "GIVEN", order: { type: "PRN" }, followUpDueAt: { not: null, lte: now }, followUpAt: null, resident: { status: { not: "DISCHARGED" }, homeId: home } },
     include: { order: true, resident: true },
     orderBy: { followUpDueAt: "asc" },
   });

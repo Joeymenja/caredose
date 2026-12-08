@@ -28,7 +28,7 @@ export default async function Binder() {
   const incidents = await db.incident.findMany({ where: { type: { not: "MED_ERROR" }, occurredAt: { gte: d90 }, resident: { homeId } }, include: { resident: true }, orderBy: { occurredAt: "desc" } });
   const counts = await db.shiftCount.findMany({ where: { createdAt: { gte: d30 }, lines: { some: { order: { resident: { homeId } } } } }, include: { outgoing: true, incoming: true }, orderBy: { createdAt: "desc" } });
   const refusals = await db.administration.groupBy({ by: ["residentId"], where: { status: "REFUSED", voidedAt: null, recordedAt: { gte: d30 }, resident: { homeId } }, _count: true });
-  const prnPsych = await db.administration.findMany({ where: { scheduledFor: null, status: "GIVEN", voidedAt: null, recordedAt: { gte: d30 }, order: { psychotropic: true }, resident: { homeId } }, include: { order: true, resident: true }, orderBy: { recordedAt: "desc" } });
+  const prnPsych = await db.administration.findMany({ where: { scheduledFor: null, status: "GIVEN", voidedAt: null, recordedAt: { gte: d30 }, order: { psychotropic: true, type: "PRN" }, resident: { homeId } }, include: { order: true, resident: true }, orderBy: { recordedAt: "desc" } });
   const changes = await db.medOrder.findMany({ where: { changedAt: { gte: d30 }, resident: { homeId } }, include: { resident: true, acks: true }, orderBy: { changedAt: "desc" } });
   const injections = await injectionsDue(homeId);
   const unsigned = await db.administration.count({ where: { status: "GIVEN", rightsChecked: false, scheduledFor: { not: null }, recordedAt: { gte: d30 }, resident: { homeId } } });

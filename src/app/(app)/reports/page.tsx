@@ -25,7 +25,7 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
     orderBy: { recordedAt: "desc" },
   });
   const exceptions = admins.filter((a) => a.status !== "GIVEN" || a.late);
-  const prn = admins.filter((a) => a.scheduledFor === null && a.status === "GIVEN");
+  const prn = admins.filter((a) => a.order.type === "PRN" && a.status === "GIVEN");
 
   // Missed = scheduled doses whose window has closed with nothing documented.
   const orders = await db.medOrder.findMany({

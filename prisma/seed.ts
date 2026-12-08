@@ -41,6 +41,14 @@ async function main() {
   // ---------- Training (med assistance is required before a BHT can sign for meds) ----------
   const train = (userId: string, kind: string, completedDaysAgo: number, validDays: number | null, note = "") =>
     db.trainingRecord.create({ data: { userId, kind, completedAt: daysAgo(completedDaysAgo), expiresAt: validDays ? daysAgo(completedDaysAgo - validDays) : null, note, loggedById: dana.id } });
+  for (const u of [admin, dana, jordan]) {
+    await train(u.id, "CPR", 150, 730);
+    await train(u.id, "FIRST_AID", 150, 730);
+    await train(u.id, "TB", 90, 365);
+    await train(u.id, "FINGERPRINT", 500, 365 * 6);
+    await train(u.id, "ORIENTATION", 500, null);
+    await train(u.id, "MED_ASSIST", 150, 365, "Licensed / supervisory staff");
+  }
   for (const u of [tasha, marcus, luis, marco, priya, newbie]) {
     await train(u.id, "MED_ASSIST", 120, 365, "Assistance in self-administration of medication, 8 hrs + skills check");
     await train(u.id, "CPR", 200, 730);
@@ -57,6 +65,10 @@ async function main() {
   await train(kim.id, "MED_ASSIST", 375, 365, "Renewal class scheduled");
   await train(kim.id, "CPR", 100, 730);
   await train(kim.id, "TB", 380, 365);
+  await train(kim.id, "FIRST_AID", 100, 730);
+  await train(kim.id, "FINGERPRINT", 300, 365 * 6);
+  await train(kim.id, "ORIENTATION", 380, null);
+  await train(newbie.id, "TB", 20, 365);
 
   // ---------- Residents ----------
   const R = (homeId: string, d: Record<string, unknown>) =>
@@ -137,8 +149,11 @@ async function main() {
   ];
 
   const created: Awaited<ReturnType<typeof db.medOrder.create>>[] = [];
+  const admitted = new Map([jaylen, maria, derek, aaliyah, trevor, sofia, elijah, renee, cody, harold, edith, peggy].map((r) => [r.id, r.admittedAt]));
   for (const o of orders) {
-    const order = await db.medOrder.create({ data: { ...base, ...o } as O });
+    const adm = admitted.get(o.residentId)!;
+    const start = o.startDate ? new Date(o.startDate as Date) : base.startDate;
+    const order = await db.medOrder.create({ data: { ...base, ...o, startDate: start < adm ? adm : start } as O });
     created.push(order);
     if (order.type !== "INJECTION")
       await db.inventoryEvent.create({ data: { orderId: order.id, type: "RECEIVED", quantity: order.quantityOnHand, balanceAfter: order.quantityOnHand, userId: dana.id, note: "Pharmacy delivery (demo)", createdAt: daysAgo(14) } });
@@ -154,12 +169,12 @@ async function main() {
     }
   }
 
-  // ---------- Documented history: 14 days ----------
+  // ---------- Documented history: 30 days ----------
   const homeStaff: Record<string, typeof tasha[]> = { [willow.id]: [tasha, marcus, tasha, marcus, dana], [paloverde.id]: [luis, marcus, luis], [saguaro.id]: [marco, priya, dana] };
   const residentHome = new Map([jaylen, maria, derek, aaliyah, trevor, sofia, elijah, renee, cody, harold, edith, peggy].map((r) => [r.id, r.homeId!]));
   const passStart = daysAgo(1, 4);
   let i = 0;
-  for (let d = -14; d <= 0; d++) {
+  for (let d = -30; d <= 0; d++) {
     const day = addDays(startOfDay(now), d);
     for (const o of created) {
       if (o.type !== "SCHEDULED") continue;
@@ -173,8 +188,8 @@ async function main() {
         // Realistic patterns: Jaylen often skips evening benztropine; Trevor sometimes refuses metformin.
         const refused =
           !onPass &&
-          ((o.drugName.startsWith("Benztropine") && slot.getHours() === 20 && i % 3 === 0) ||
-            (o.drugName.startsWith("Metformin") && o.residentId === trevor.id && i % 5 === 0) ||
+          ((o.drugName.startsWith("Benztropine") && slot.getHours() === 20 && d % 3 === 0) ||
+            (o.drugName.startsWith("Metformin") && o.residentId === trevor.id && (d + slot.getHours()) % 5 === 0) ||
             i % 41 === 0);
         const held = !onPass && !refused && o.requiredVitals !== "" && i % 31 === 0;
         const late = !onPass && !refused && !held && i % 27 === 0;
@@ -242,6 +257,17 @@ async function main() {
   });
   await db.leavePassMed.create({ data: { passId: past.id, orderId: byName("Fluoxetine", aaliyah.id).id, qtySent: 2, qtyReturned: 1 } });
   await db.leavePassMed.create({ data: { passId: past.id, orderId: byName("Prazosin", aaliyah.id).id, qtySent: 2, qtyReturned: 1 } });
+
+  // ---------- Controlled counts at handoff ----------
+  const controlledOrders = created.filter((o) => o.controlled && o.residentId !== peggy.id);
+  for (const [d, h, a, b] of [[6, 2, tasha, marcus], [5, 14, marcus, tasha], [3, 3, tasha, dana], [2, 15, marcus, kim], [1, 2, tasha, marcus], [0, 9, marcus, tasha]] as const) {
+    await db.shiftCount.create({
+      data: {
+        outgoingId: a.id, incomingId: b.id, createdAt: daysAgo(d, h), discrepancies: 0,
+        lines: { create: controlledOrders.map((o) => ({ orderId: o.id, expected: o.quantityOnHand + d, counted: o.quantityOnHand + d })) },
+      },
+    });
+  }
 
   // ---------- Notes, incidents ----------
   await db.shiftNote.create({ data: { userId: dana.id, residentId: maria.id, priority: "HIGH", body: "Mari's quetiapine went up to 200 mg tonight. Watch for dizziness when she stands; she should sit on the bed edge before getting up overnight.", createdAt: daysAgo(1, 2) } });
