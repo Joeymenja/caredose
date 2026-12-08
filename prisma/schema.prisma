@@ -12,14 +12,26 @@ datasource db {
 }
 
 model User {
-  id           String   @id @default(cuid())
+  id           String    @id @default(cuid())
   name         String
   initials     String
-  username     String   @unique
+  username     String    @unique
   passwordHash String
-  role         String // ADMIN | NURSE | MEDTECH | VIEWER
-  active       Boolean  @default(true)
-  createdAt    DateTime @default(now())
+  role         String // ADMIN | NURSE | BHP | BHT | MEDTECH | VIEWER
+  active       Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  // Quick sign-in on a shared home device. PIN is 4-6 digits, bcrypt hashed.
+  pinHash      String?
+  failedLogins Int       @default(0)
+  lockedUntil  DateTime?
+  lastLoginAt  DateTime?
+
+  homes           UserHome[]
+  trainings       TrainingRecord[] @relation("TrainingOf")
+  trainingsLogged TrainingRecord[] @relation("TrainingBy")
+  orderAcks       OrderAck[]
+  passesOut       LeavePass[]      @relation("PassOut")
+  passesIn        LeavePass[]      @relation("PassIn")
 
   administrations Administration[] @relation("AdminBy")
   followUps       Administration[] @relation("FollowUpBy")
@@ -38,8 +50,95 @@ model User {
   incidentsClosed Incident[]       @relation("IncidentClosedBy")
 }
 
+// A licensed home or facility. One company can run many homes of different types.
+model Home {
+  id            String   @id @default(cuid())
+  name          String
+  type          String // BHRF | ALH | DDD | SOBER | OTHER
+  licenseNumber String   @default("")
+  address       String   @default("")
+  phone         String   @default("")
+  beds          Int      @default(10)
+  color         String   @default("#2f7358")
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now())
+
+  residents Resident[]
+  staff     UserHome[]
+}
+
+model UserHome {
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+  homeId String
+  home   Home   @relation(fields: [homeId], references: [id])
+
+  @@id([userId, homeId])
+}
+
+// Staff qualifications. Assisting with medication requires a current MED_ASSIST record (R9-10-718).
+model TrainingRecord {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation("TrainingOf", fields: [userId], references: [id])
+  kind        String // MED_ASSIST | CPR | FIRST_AID | TB | FINGERPRINT | CPI | ORIENTATION
+  completedAt DateTime
+  expiresAt   DateTime?
+  note        String    @default("")
+  loggedById  String
+  loggedBy    User      @relation("TrainingBy", fields: [loggedById], references: [id])
+  createdAt   DateTime  @default(now())
+}
+
+// Each staff member confirms they've seen a new, changed, held or stopped order.
+model OrderAck {
+  id      String   @id @default(cuid())
+  orderId String
+  order   MedOrder @relation(fields: [orderId], references: [id])
+  userId  String
+  user    User     @relation(fields: [userId], references: [id])
+  ackAt   DateTime @default(now())
+
+  @@index([orderId, userId])
+}
+
+// Home pass / outing: resident leaves with take-along meds; counted out and back in.
+model LeavePass {
+  id               String         @id @default(cuid())
+  residentId       String
+  resident         Resident       @relation(fields: [residentId], references: [id])
+  destination      String
+  responsibleParty String
+  departAt         DateTime       @default(now())
+  expectedReturn   DateTime
+  returnedAt       DateTime?
+  note             String         @default("")
+  returnNote       String         @default("")
+  outById          String
+  outBy            User           @relation("PassOut", fields: [outById], references: [id])
+  inById           String?
+  inBy             User?          @relation("PassIn", fields: [inById], references: [id])
+  meds             LeavePassMed[]
+}
+
+model LeavePassMed {
+  id          String    @id @default(cuid())
+  passId      String
+  pass        LeavePass @relation(fields: [passId], references: [id])
+  orderId     String
+  order       MedOrder  @relation(fields: [orderId], references: [id])
+  qtySent     Float
+  qtyReturned Float?
+}
+
 model Resident {
   id               String    @id @default(cuid())
+  homeId           String?
+  home             Home?     @relation(fields: [homeId], references: [id])
+  legalStatus      String    @default("Voluntary") // Voluntary | Court-ordered treatment | Guardian
+  guardian         String    @default("")
+  psychiatrist     String    @default("")
+  selfAdminLevel   String    @default("ASSIST") // ASSIST (BHT assists) | INDEPENDENT (self-administers, monitored)
   firstName        String
   lastName         String
   preferredName    String?
@@ -72,6 +171,7 @@ model Resident {
   carePlanItems   CarePlanItem[]
   adlEntries      AdlEntry[]
   incidents       Incident[]
+  passes          LeavePass[]
 }
 
 model MedOrder {
@@ -87,7 +187,12 @@ model MedOrder {
   doseUnits       Float     @default(1) // units removed from stock per administration
   indication      String    @default("")
   instructions    String    @default("")
-  type            String // SCHEDULED | PRN
+  type            String // SCHEDULED | PRN | INJECTION (long-acting, given at clinic on an interval)
+  injectionDays   Int? // days between long-acting injections
+  psychotropic    Boolean   @default(false)
+  highAlert       String? // CLOZAPINE | LITHIUM | MAT | INSULIN | ANTICOAG: extra monitoring prompts
+  changedAt       DateTime  @default(now()) // last clinically meaningful change; staff must acknowledge
+  changeSummary   String    @default("New order")
   times           String    @default("") // comma list of HH:MM for SCHEDULED
   frequencyText   String    @default("") // human readable, e.g. "Twice daily"
   prnMinHours     Float? // minimum hours between PRN doses
@@ -115,6 +220,8 @@ model MedOrder {
   administrations Administration[]
   inventory       InventoryEvent[]
   countLines      ShiftCountLine[]
+  acks            OrderAck[]
+  passMeds        LeavePassMed[]
 }
 
 model Administration {
@@ -126,6 +233,12 @@ model Administration {
   scheduledFor   DateTime? // null for PRN
   recordedAt     DateTime  @default(now())
   status         String // GIVEN | REFUSED | HELD | AWAY | UNAVAILABLE
+  rightsChecked  Boolean   @default(false) // resident, med, dose, route, time confirmed before signing
+  observed       Boolean   @default(false) // staff watched the resident take it (assisted self-administration)
+  prnBefore      Int? // 0-10 symptom rating before a PRN
+  prnAfter       Int? // 0-10 rating at follow-up
+  injectionSite  String?
+  givenAt        String? // for injections given elsewhere, e.g. clinic name
   late           Boolean   @default(false)
   reason         String? // refusal/hold reason or PRN reason
   note           String?
@@ -284,24 +397,29 @@ model AdlEntry {
 }
 
 model Incident {
-  id                String    @id @default(cuid())
-  residentId        String
-  resident          Resident  @relation(fields: [residentId], references: [id])
-  type              String // FALL | ELOPEMENT | MED_ERROR | INJURY | BEHAVIOR | SKIN | OTHER
-  occurredAt        DateTime
-  location          String
-  description       String
-  injury            String    @default("None observed")
-  actionsTaken      String
-  witnessed         Boolean   @default(false)
-  physicianNotified DateTime?
-  familyNotified    DateTime?
-  followUp          String    @default("")
-  status            String    @default("OPEN") // OPEN | CLOSED
-  closedAt          DateTime?
-  closedById        String?
-  closedBy          User?     @relation("IncidentClosedBy", fields: [closedById], references: [id])
-  userId            String
-  user              User      @relation("IncidentBy", fields: [userId], references: [id])
-  createdAt         DateTime  @default(now())
+  id                 String    @id @default(cuid())
+  residentId         String
+  resident           Resident  @relation(fields: [residentId], references: [id])
+  type               String // FALL | ELOPEMENT | MED_ERROR | INJURY | BEHAVIOR | SKIN | OTHER
+  occurredAt         DateTime
+  location           String
+  description        String
+  injury             String    @default("None observed")
+  actionsTaken       String
+  witnessed          Boolean   @default(false)
+  physicianNotified  DateTime?
+  familyNotified     DateTime?
+  followUp           String    @default("")
+  // Medication errors (R9-10-718): what went wrong and when the prescriber was told.
+  errorType          String? // OMISSION | WRONG_DOSE | WRONG_TIME | WRONG_MED | WRONG_RESIDENT | WRONG_ROUTE | DOCUMENTATION
+  orderId            String?
+  prescriberNotified DateTime?
+  prescriberResponse String    @default("")
+  status             String    @default("OPEN") // OPEN | CLOSED
+  closedAt           DateTime?
+  closedById         String?
+  closedBy           User?     @relation("IncidentClosedBy", fields: [closedById], references: [id])
+  userId             String
+  user               User      @relation("IncidentBy", fields: [userId], references: [id])
+  createdAt          DateTime  @default(now())
 }

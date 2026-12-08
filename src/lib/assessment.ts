@@ -49,7 +49,7 @@ export const ASSESSMENT_TYPES: Record<string, string> = {
 };
 
 export const FREQ_LABELS: Record<string, string> = {
-  EVERY_SHIFT: "Every shift",
+  EVERY_SHIFT: "Morning, evening & overnight",
   DAILY: "Daily",
   WEEKLY: "Weekly / scheduled days",
   AS_NEEDED: "As needed",

@@ -1,174 +1,291 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { requireUser } from "@/lib/auth";
+import { requireUser, medTrainingStatus } from "@/lib/auth";
 import { can } from "@/lib/roles";
-import { getResidentPass } from "@/lib/queries";
-import { Avatar, PageHeader, StatusBadge, Tag, residentName } from "@/components/ui";
-import { RecordDose, FollowUpForm, VoidButton } from "@/components/record-dose";
+import { getResidentPass, pendingAcks } from "@/lib/queries";
+import { assertResidentAccess, HOME_TYPES } from "@/lib/homes";
+import { Avatar, StatusBadge, Tag, residentName, Banner, Empty } from "@/components/ui";
+import { RecordDose, FollowUpForm, VoidButton, AckButton } from "@/components/record-dose";
 import { age, fmtDateTime, fmtTime, PASS_WINDOW_MIN, vitalsSummary, VITAL_LABELS } from "@/lib/schedule";
+import { HIGH_ALERT } from "@/lib/high-alert";
+import { ArrowLeft, AlertOctagon, BellRing, Syringe, Luggage, Eye } from "lucide-react";
+
+type Data = NonNullable<Awaited<ReturnType<typeof getResidentPass>>>;
+type Sched = Data["scheduled"][number];
 
 export default async function ResidentPass({ params }: { params: Promise<{ residentId: string }> }) {
   const user = await requireUser();
   const { residentId } = await params;
+  try { await assertResidentAccess(user, residentId); } catch { notFound(); }
   const data = await getResidentPass(residentId);
   if (!data) notFound();
-  const { resident: r, scheduled, prn } = data;
-  const canGive = can(user.role, "administer") && r.status !== "DISCHARGED";
-  const away = r.status === "AWAY";
+  const { resident: r, scheduled, prn, injections, activePass } = data;
+  const training = await medTrainingStatus(user);
+  const canGive = can(user.role, "administer") && r.status !== "DISCHARGED" && training.ok;
+  const acks = await pendingAcks(user.id, r.homeId, r.id);
+  const ackIds = new Set(acks.map((a) => a.id));
+  const ht = HOME_TYPES[r.home?.type ?? "OTHER"];
+  const onPass = !!activePass;
+  const alerts = [...new Set(r.orders.map((o) => o.highAlert).filter(Boolean) as string[])];
+
+  const now = scheduled.filter((s) => s.state === "DUE" || s.state === "LATE");
+  const later = scheduled.filter((s) => s.state === "UPCOMING" || s.state === "ON_HOLD");
+  const done = scheduled.filter((s) => !["DUE", "LATE", "UPCOMING", "ON_HOLD"].includes(s.state));
+
+  const doseProps = (s: Sched) => ({
+    orderId: s.order.id,
+    drug: s.order.drugName.split(" (")[0],
+    scheduledFor: s.time.toISOString(),
+    isPrn: false,
+    requiredVitals: s.order.requiredVitals,
+    canGive,
+    late: s.state === "LATE",
+    disabled: ackIds.has(s.order.id),
+    disabledReason: ackIds.has(s.order.id) ? "Review the change above first" : onPass ? "Resident is on a home pass" : undefined,
+    takenWord: ht.assistWord,
+    selfAdmin: r.selfAdminLevel === "INDEPENDENT",
+    userInitials: user.initials,
+    onPass,
+  });
 
   return (
     <>
-      <Link href="/pass" className="no-print text-sm font-semibold text-brand-700">← All residents</Link>
+      <Link href="/pass" className="no-print inline-flex items-center gap-1 text-sm font-bold text-brand-700 hover:underline"><ArrowLeft size={15} /> Everyone</Link>
 
-      {/* Identity banner: confirm the right person before every pass */}
-      <div className="card mt-3 flex flex-wrap items-center gap-4 p-4">
-        <Avatar photo={r.photo} first={r.firstName} last={r.lastName} color={r.avatarColor} size={72} />
-        <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-bold">{residentName(r)}</h1>
-          <div className="text-sm text-slate-600">
-            Room {r.room} · {r.wing} · {age(r.dob)} yrs · DOB {r.dob.toLocaleDateString("en-US")}
+      {/* Identity: confirm the right person before every pass */}
+      <div className="card mt-3 overflow-hidden">
+        <div className="flex flex-wrap items-center gap-5 p-5">
+          <Avatar photo={r.photo} first={r.firstName} last={r.lastName} color={r.avatarColor} size={88} />
+          <div className="min-w-0 flex-1">
+            <h1 className="text-3xl font-semibold">{residentName(r)}</h1>
+            <div className="mt-0.5 text-sm text-slate-600">
+              Room {r.room} · {age(r.dob)} years old · born {r.dob.toLocaleDateString("en-US")}
+            </div>
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              <span className={`rounded-lg px-2.5 py-1 text-xs font-extrabold ${r.allergies === "NKDA" ? "bg-slate-100 text-slate-700" : "bg-rose-600 text-white"}`}>
+                {r.allergies === "NKDA" ? "No known allergies" : `Allergic: ${r.allergies}`}
+              </span>
+              {r.legalStatus !== "Voluntary" && <span className="rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-extrabold text-white">{r.legalStatus}</span>}
+              {r.selfAdminLevel === "INDEPENDENT" && <span className="rounded-lg bg-sky-100 px-2.5 py-1 text-xs font-extrabold text-sky-800">Self-administers</span>}
+              {r.codeStatus !== "Full code" && <span className="rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-extrabold text-white">{r.codeStatus}</span>}
+            </div>
           </div>
-          <div className="mt-2 flex flex-wrap gap-2">
-            <span className={`rounded-md px-2 py-1 text-xs font-bold ${r.allergies === "NKDA" ? "bg-slate-100 text-slate-700" : "bg-rose-600 text-white"}`}>
-              Allergies: {r.allergies}
-            </span>
-            <span className="rounded-md bg-slate-800 px-2 py-1 text-xs font-bold text-white">{r.codeStatus}</span>
-            {away && <span className="rounded-md bg-violet-600 px-2 py-1 text-xs font-bold text-white">Away: {r.awayReason ?? "out of building"}</span>}
+          <div className="no-print flex flex-col gap-2">
+            <Link href={`/residents/${r.id}`} className="btn-secondary btn-sm">Profile &amp; orders</Link>
+            <Link href={`/reports/mar/${r.id}`} className="btn-secondary btn-sm">MAR</Link>
           </div>
         </div>
-        <Link href={`/residents/${r.id}`} className="btn-secondary no-print">Profile & orders</Link>
+        {(r.psychiatrist || r.diagnoses) && (
+          <div className="border-t border-slate-100 bg-slate-50/60 px-5 py-2.5 text-xs text-slate-600">
+            {r.diagnoses && <span><b className="text-slate-700">Dx:</b> {r.diagnoses}</span>}
+            {r.psychiatrist && <span> · <b className="text-slate-700">Prescriber:</b> {r.psychiatrist}</span>}
+          </div>
+        )}
       </div>
 
-      {away && (
-        <p className="mt-4 rounded-lg bg-violet-50 p-3 text-sm text-violet-800">
-          This resident is marked away. Document missed doses as &quot;Resident away&quot;, or return them to the building from their profile.
-        </p>
+      <div className="mt-4 space-y-3">
+        {activePass && (
+          <Banner tone="sky">
+            <div className="flex flex-wrap items-center gap-2">
+              <Luggage size={16} />
+              <b>Out on home pass</b> to {activePass.destination}, back {fmtDateTime(activePass.expectedReturn)}. Sent with: {activePass.meds.map((m) => `${m.order.drugName.split(" (")[0]} ×${m.qtySent}`).join(", ")}.
+              <Link href={`/passes/${activePass.id}`} className="ml-auto font-extrabold underline">Check back in</Link>
+            </div>
+          </Banner>
+        )}
+        {!training.ok && <Banner tone="rose"><b>You can view but not sign.</b> Your medication assistance training is out of date.</Banner>}
+        {acks.length > 0 && (
+          <div className="rounded-2xl border border-clay-200 bg-clay-50 p-4">
+            <div className="mb-2 flex items-center gap-2 font-extrabold text-clay-700"><BellRing size={16} /> Changed since you last looked</div>
+            <ul className="space-y-2 text-sm">
+              {acks.map((a) => (
+                <li key={a.id} className="rounded-xl bg-white/70 px-3 py-2">
+                  <div className="font-bold text-slate-900">{a.drugName} {a.strength} <span className="font-normal text-slate-500">· {fmtDateTime(a.changedAt)}</span></div>
+                  <div className="text-slate-700">{a.changeSummary}</div>
+                  {a.status !== "ACTIVE" && <div className="mt-0.5"><StatusBadge status={a.status} /></div>}
+                </li>
+              ))}
+            </ul>
+            <div className="mt-3"><AckButton orderIds={acks.map((a) => a.id)} label={acks.length > 1 ? `I've read all ${acks.length}` : "I've read this"} /></div>
+          </div>
+        )}
+        {alerts.map((k) => (
+          <div key={k} className="flex gap-3 rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-sm text-amber-950">
+            <AlertOctagon size={18} className="mt-0.5 shrink-0 text-amber-600" />
+            <div><b>{HIGH_ALERT[k]?.label}: </b>{HIGH_ALERT[k]?.watch}</div>
+          </div>
+        ))}
+      </div>
+
+      <DoseGroup title="Now" subtitle={now.length ? "Due or overdue" : undefined} empty={later.length ? `Nothing due right now. Next at ${fmtTime(later[0].time)}.` : "Nothing due right now."}>
+        {now.map((s) => <DoseCard key={key(s)} s={s} user={user} canGive={canGive}><RecordDose {...doseProps(s)} /></DoseCard>)}
+      </DoseGroup>
+
+      {prn.length > 0 && (
+        <section className="mt-8">
+          <h2 className="mb-3 text-xl font-semibold">As needed (PRN)</h2>
+          <div className="space-y-3">
+            {prn.map(({ order: o, history, eligibility }) => {
+              const pendingFu = history.filter((h) => h.status === "GIVEN" && h.followUpDueAt && !h.followUpAt);
+              return (
+                <div key={o.id} data-drug={o.drugName} className="card p-5">
+                  <DrugLine o={o} />
+                  <div className="text-sm text-slate-600">
+                    {o.doseText} · {o.route} · {o.frequencyText}{o.prnMaxPerDay && <> · max {o.prnMaxPerDay} in 24h</>} · for {lc(o.indication)}
+                  </div>
+                  {o.instructions && <Instructions text={o.instructions} />}
+                  {pendingFu.map((h) => (
+                    <div key={h.id} className="mt-3 rounded-2xl border border-clay-200 bg-clay-50 p-4">
+                      <div className="text-sm font-extrabold text-clay-700">
+                        Did it help? Check {h.followUpDueAt! <= new Date() ? "is due now" : `at ${fmtTime(h.followUpDueAt!)}`}
+                      </div>
+                      <div className="text-xs text-clay-700/80">Given {fmtTime(h.recordedAt)} by {h.user.initials} · {h.reason}{h.prnBefore != null && <> · rated {h.prnBefore}/10 before</>}</div>
+                      {canGive && <FollowUpForm adminId={h.id} before={h.prnBefore} />}
+                    </div>
+                  ))}
+                  <div className="mt-3">
+                    {ackIds.has(o.id) ? (
+                      <p className="text-sm text-clay-700">Review the change above before giving.</p>
+                    ) : eligibility.ok ? (
+                      <RecordDose orderId={o.id} drug={o.drugName.split(" (")[0]} isPrn requiredVitals={o.requiredVitals} canGive={canGive} onPass={onPass} disabledReason="Resident is on a home pass" userInitials={user.initials} selfAdmin={r.selfAdminLevel === "INDEPENDENT"} />
+                    ) : (
+                      <p className="text-sm text-slate-600">
+                        <span className="font-bold text-slate-800">Not yet.</span> {eligibility.reason}
+                        {"nextAt" in eligibility && eligibility.nextAt && <> Next allowed at <b>{fmtTime(eligibility.nextAt)}</b>.</>}
+                      </p>
+                    )}
+                  </div>
+                  {history.length > 0 && (
+                    <details className="mt-3 text-sm">
+                      <summary className="cursor-pointer text-xs font-bold text-slate-500">Last 48 hours ({history.length})</summary>
+                      <ul className="mt-2 space-y-1.5 text-slate-600">
+                        {history.map((h) => (
+                          <li key={h.id} className="flex flex-wrap items-baseline gap-x-2">
+                            <span className="initials text-base">{h.user.initials}</span>
+                            <span>{fmtDateTime(h.recordedAt)} · {h.reason}</span>
+                            {h.prnBefore != null && <Tag>{h.prnBefore}{h.prnAfter != null ? ` → ${h.prnAfter}` : ""}/10</Tag>}
+                            {h.followUpResult && <Tag tone={h.followUpResult === "EFFECTIVE" ? "brand" : h.followUpResult === "PARTIAL" ? "amber" : "rose"}>{h.followUpResult === "EFFECTIVE" ? "Helped" : h.followUpResult === "PARTIAL" ? "Helped a little" : "Didn't help"}</Tag>}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
       )}
 
-      <section className="mt-6">
-        <PageHeader title="Scheduled today" subtitle={`${scheduled.length} doses (includes the last few hours of yesterday)`} />
-        <div className="space-y-3">
-          {scheduled.length === 0 && <p className="text-sm text-slate-500">No scheduled meds today.</p>}
-          {scheduled.map(({ order: o, time, state, admin }) => (
-            <div
-              key={`${o.id}-${time.toISOString()}`}
-              data-drug={o.drugName}
-              className={`card p-4 ${state === "DUE" ? "border-amber-300 bg-amber-50/40" : state === "LATE" ? "border-rose-300 bg-rose-50/40" : ""}`}
-            >
-              <div className="flex flex-wrap items-start gap-3">
-                <div className="w-20 shrink-0 text-lg font-bold text-slate-700">
-                  {fmtTime(time)}
-                  {time.toDateString() !== new Date().toDateString() && <div className="text-xs font-semibold text-slate-500">yesterday</div>}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-bold">{o.drugName} {o.strength}</span>
-                    {o.controlled && <Tag tone="violet">C-{o.schedule}</Tag>}
-                    {o.category === "TREATMENT" && <Tag tone="brand">Treatment</Tag>}
-                    <StatusBadge status={state} />
-                  </div>
-                  <div className="text-sm text-slate-600">
-                    {o.doseText} {o.form !== "tablet" ? `(${o.form})` : ""} · {o.route} · {o.frequencyText}
-                    {o.indication && <> · for {o.indication.toLowerCase()}</>}
-                  </div>
-                  {o.instructions && <div className="mt-1 text-sm font-medium text-amber-800">⚠ {o.instructions}</div>}
-                  {(o.holdPulseBelow || o.holdSbpBelow || o.holdBgBelow) && (
-                    <div className="mt-1 text-xs text-sky-800">
-                      Hold if: {[o.holdPulseBelow && `pulse < ${o.holdPulseBelow}`, o.holdSbpBelow && `SBP < ${o.holdSbpBelow}`, o.holdBgBelow && `BG < ${o.holdBgBelow}`].filter(Boolean).join(", ")}
-                    </div>
-                  )}
-                  {o.requiredVitals && !admin && (
-                    <div className="mt-1 text-xs text-slate-500">Requires: {o.requiredVitals.split(",").map((v) => VITAL_LABELS[v]).join(", ")}</div>
-                  )}
-                  {admin ? (
-                    <div className="mt-2 text-sm text-slate-600">
-                      {admin.user.initials} at {fmtTime(admin.recordedAt)}
-                      {admin.late && <span className="font-semibold text-rose-600"> (late)</span>}
-                      {admin.reason && <> · {admin.reason}</>}
-                      {admin.vitals && <> · {vitalsSummary(admin.vitals)}</>}
-                      {admin.note && <> · “{admin.note}”</>}
-                      {canGive && <div className="mt-1"><VoidButton adminId={admin.id} /></div>}
-                    </div>
-                  ) : state === "UPCOMING" ? (
-                    <div className="mt-2 text-xs text-slate-500">Can be documented from {fmtTime(new Date(time.getTime() - PASS_WINDOW_MIN * 60000))}</div>
-                  ) : state !== "ON_HOLD" && (
-                    <div className="mt-3">
-                      <RecordDose
-                        orderId={o.id}
-                        scheduledFor={time.toISOString()}
-                        isPrn={false}
-                        requiredVitals={o.requiredVitals}
-                        canGive={canGive}
-                        late={state === "LATE"}
-                        disabled={away}
-                      />
-                    </div>
-                  )}
-                </div>
-              </div>
+      {later.length > 0 && (
+        <DoseGroup title="Later today">
+          {later.map((s) => (
+            <DoseCard key={key(s)} s={s} user={user} canGive={canGive}>
+              {s.state === "UPCOMING" && <div className="text-xs text-slate-500">Can be signed from {fmtTime(new Date(s.time.getTime() - PASS_WINDOW_MIN * 60000))}</div>}
+            </DoseCard>
+          ))}
+        </DoseGroup>
+      )}
+
+      {injections.length > 0 && (
+        <section className="mt-8">
+          <h2 className="mb-3 text-xl font-semibold">Long-acting injections</h2>
+          {injections.map((o) => (
+            <div key={o.id} className="card flex flex-wrap items-center gap-3 p-4">
+              <Syringe size={20} className="text-violet-600" />
+              <div className="flex-1"><DrugLine o={o} /><div className="text-sm text-slate-600">Every {o.injectionDays ?? 28} days · {o.instructions}</div></div>
+              <Link href="/injections" className="btn-secondary btn-sm">Due dates</Link>
             </div>
           ))}
-        </div>
-      </section>
+        </section>
+      )}
 
-      <section className="mt-8">
-        <PageHeader title="As needed (PRN)" />
-        <div className="space-y-3">
-          {prn.length === 0 && <p className="text-sm text-slate-500">No PRN orders.</p>}
-          {prn.map(({ order: o, history, eligibility }) => {
-            const pendingFu = history.filter((h) => h.status === "GIVEN" && h.followUpDueAt && !h.followUpAt);
-            return (
-              <div key={o.id} data-drug={o.drugName} className="card p-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-bold">{o.drugName} {o.strength}</span>
-                  {o.controlled && <Tag tone="violet">C-{o.schedule}</Tag>}
-                  {o.status === "ON_HOLD" && <StatusBadge status="ON_HOLD" />}
-                </div>
-                <div className="text-sm text-slate-600">
-                  {o.doseText} · {o.route} · {o.frequencyText}
-                  {o.prnMaxPerDay && <> · max {o.prnMaxPerDay}/24h</>} · for {o.indication.toLowerCase()}
-                </div>
-                {o.instructions && <div className="mt-1 text-sm font-medium text-amber-800">⚠ {o.instructions}</div>}
-
-                {pendingFu.map((h) => (
-                  <div key={h.id} className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3">
-                    <div className="text-sm font-semibold text-amber-900">
-                      Follow-up {h.followUpDueAt! <= new Date() ? "due now" : `due at ${fmtTime(h.followUpDueAt!)}`} for the dose given at {fmtTime(h.recordedAt)} ({h.reason})
-                    </div>
-                    {canGive && <FollowUpForm adminId={h.id} />}
-                  </div>
-                ))}
-
-                <div className="mt-3">
-                  {eligibility.ok ? (
-                    <RecordDose orderId={o.id} isPrn requiredVitals={o.requiredVitals} canGive={canGive} disabled={away} />
-                  ) : (
-                    <p className="text-sm text-slate-600">
-                      <span className="font-semibold text-slate-800">Not available yet.</span> {eligibility.reason}
-                      {"nextAt" in eligibility && eligibility.nextAt && <> · next eligible {fmtTime(eligibility.nextAt)}</>}
-                    </p>
-                  )}
-                </div>
-
-                {history.length > 0 && (
-                  <details className="mt-3 text-sm">
-                    <summary className="cursor-pointer text-xs font-semibold text-slate-500">Last 48 hours ({history.length})</summary>
-                    <ul className="mt-2 space-y-1 text-slate-600">
-                      {history.map((h) => (
-                        <li key={h.id}>
-                          {fmtDateTime(h.recordedAt)} · {h.user.initials} · {h.reason}
-                          {h.vitals && <> · {vitalsSummary(h.vitals)}</>}
-                          {h.followUpResult && <> · follow-up: {h.followUpResult.replace("_", " ").toLowerCase()} {h.followUpNote && `(${h.followUpNote})`}</>}
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </section>
+      {done.length > 0 && (
+        <DoseGroup title="Done" subtitle={`${done.length} signed today (and late last night)`}>
+          {done.map((s) => <DoseCard key={key(s)} s={s} user={user} canGive={canGive} />)}
+        </DoseGroup>
+      )}
+      {scheduled.length === 0 && prn.length === 0 && <div className="mt-8"><Empty>No medications on file for today.</Empty></div>}
     </>
   );
 }
+
+/** Lowercase the first letter only, so "Bipolar I disorder" reads "bipolar I disorder". */
+const lc = (s: string) => (/^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
+
+const key = (s: Sched) => `${s.order.id}-${s.time.toISOString()}`;
+
+function DoseGroup({ title, subtitle, children, empty }: { title: string; subtitle?: string; children: React.ReactNode; empty?: string }) {
+  const arr = Array.isArray(children) ? children : [children];
+  return (
+    <section className="mt-8">
+      <div className="mb-3 flex items-baseline gap-3">
+        <h2 className="text-xl font-semibold">{title}</h2>
+        {subtitle && <span className="text-sm text-slate-500">{subtitle}</span>}
+      </div>
+      {arr.filter(Boolean).length === 0 && empty ? <Empty icon="⏳">{empty}</Empty> : <div className="space-y-3">{children}</div>}
+    </section>
+  );
+}
+
+function DrugLine({ o }: { o: Sched["order"] }) {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <span className="text-[17px] font-extrabold text-slate-900">{o.drugName}</span>
+      <span className="text-[15px] font-bold text-slate-600">{o.strength}</span>
+      {o.psychotropic && <Tag tone="violet">Psych</Tag>}
+      {o.controlled && <Tag tone="slate">C-{o.schedule}</Tag>}
+      {o.highAlert && <Tag tone="amber">High alert</Tag>}
+      {o.category === "TREATMENT" && <Tag tone="brand">Treatment</Tag>}
+      {o.status === "ON_HOLD" && <StatusBadge status="ON_HOLD" />}
+    </div>
+  );
+}
+
+function Instructions({ text }: { text: string }) {
+  return <div className="mt-1.5 flex gap-1.5 text-sm font-semibold text-amber-800"><Eye size={15} className="mt-0.5 shrink-0" />{text}</div>;
+}
+
+function DoseCard({ s, children, canGive }: { s: Sched; user: { initials: string }; canGive: boolean; children?: React.ReactNode }) {
+  const { order: o, time, state, admin } = s;
+  const yesterday = time.toDateString() !== new Date().toDateString();
+  const tint = state === "DUE" ? "ring-2 ring-amber-300" : state === "LATE" ? "ring-2 ring-rose-300" : "";
+  return (
+    <div data-drug={o.drugName} className={`card p-5 ${tint} ${admin ? "bg-paper/60" : ""}`}>
+      <div className="flex flex-wrap items-start gap-4">
+        <div className="w-[6.5rem] shrink-0">
+          <div className="text-2xl font-semibold leading-none text-slate-800" style={{ fontFamily: "var(--font-display)" }}>{fmtTime(time).replace(" ", " ")}</div>
+          {yesterday && <div className="mt-1 text-[11px] font-bold uppercase text-slate-500">yesterday</div>}
+          <div className="mt-1.5"><StatusBadge status={state} /></div>
+        </div>
+        <div className="min-w-0 flex-1">
+          <DrugLine o={o} />
+          <div className="text-sm text-slate-600">
+            {o.doseText}{o.form !== "tablet" && !o.doseText.includes(o.form) ? ` (${o.form})` : ""} · {o.route} · {o.frequencyText}{o.indication && <> · for {lc(o.indication)}</>}
+          </div>
+          {o.instructions && !admin && <Instructions text={o.instructions} />}
+          {(o.holdPulseBelow || o.holdSbpBelow || o.holdBgBelow) && !admin && (
+            <div className="mt-1 text-xs font-semibold text-sky-800">
+              Hold if {[o.holdPulseBelow && `pulse under ${o.holdPulseBelow}`, o.holdSbpBelow && `BP top number under ${o.holdSbpBelow}`, o.holdBgBelow && `blood sugar under ${o.holdBgBelow}`].filter(Boolean).join(" or ")}
+            </div>
+          )}
+          {o.requiredVitals && !admin && state !== "UPCOMING" && <div className="mt-1 text-xs text-slate-500">Needs: {o.requiredVitals.split(",").map((v) => VITAL_LABELS[v]).join(", ")}</div>}
+          {admin ? (
+            <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-600">
+              <span className="initials text-2xl">{admin.user.initials}</span>
+              <span>{fmtTime(admin.recordedAt)}{admin.late && <b className="text-rose-600"> late</b>}</span>
+              {admin.observed && <Tag tone="brand">Observed</Tag>}
+              {admin.reason && <span>· {admin.reason}</span>}
+              {admin.vitals && <span>· {vitalsSummary(admin.vitals)}</span>}
+              {admin.note && <span>· “{admin.note}”</span>}
+              {canGive && <span className="ml-auto"><VoidButton adminId={admin.id} /></span>}
+            </div>
+          ) : (
+            children && <div className="mt-3">{children}</div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+

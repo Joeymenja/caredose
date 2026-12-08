@@ -1,12 +1,16 @@
 import type { Metadata, Viewport } from "next";
+import "@fontsource-variable/nunito";
+import "@fontsource-variable/fraunces";
+import "@fontsource/caveat/600.css";
+import "@fontsource/caveat/700.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "CareDose eMAR",
-  description: "Medication administration records for assisted living and memory care",
+  title: "CareDose",
+  description: "Medication records for behavioral health and group homes",
 };
 
-export const viewport: Viewport = { themeColor: "#0e8a71" };
+export const viewport: Viewport = { themeColor: "#2f7358" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
