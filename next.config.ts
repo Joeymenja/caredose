@@ -8,7 +8,8 @@ const nextConfig: NextConfig = {
   // Lets the app run inside GitHub Codespaces, which serves it from *.app.github.dev.
   allowedDevOrigins: ["*.app.github.dev"],
   experimental: {
-    serverActions: { allowedOrigins: ["*.app.github.dev", "localhost:3000"] },
+    // 12 MB so scanned consents and prescriptions can be uploaded to a record.
+    serverActions: { allowedOrigins: ["*.app.github.dev", "localhost:3000"], bodySizeLimit: "12mb" },
   },
   // Basic browser protections for a health records app.
   async headers() {

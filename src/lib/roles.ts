@@ -52,3 +52,12 @@ export function mfaRequired(role: string) {
   const list = (process.env.MFA_REQUIRED_ROLES ?? "ADMIN").split(",").map((r) => r.trim()).filter(Boolean);
   return list.includes(role);
 }
+
+/**
+ * Who may enter, change, hold or stop med orders: nurses, BHPs and admins, plus any staff member
+ * the administrator has made a med coordinator (common in BHRFs where a lead BHT keeps the med list).
+ * Every new order still needs a second staff member's check against the prescription.
+ */
+export function canManageOrders(user: { role: string; canEnterOrders?: boolean } | null | undefined) {
+  return !!user && (can(user.role, "manageOrders") || (!!user.canEnterOrders && can(user.role, "administer")));
+}

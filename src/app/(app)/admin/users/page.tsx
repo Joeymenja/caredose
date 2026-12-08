@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { ROLES, ROLE_LABELS, NEEDS_MED_TRAINING } from "@/lib/roles";
@@ -43,6 +44,7 @@ export default async function Users() {
                 {!trained && <Tag tone="rose">Med training lapsed</Tag>}
                 {locked && <form action={unlockUser.bind(null, u.id, false)}><button className="btn-secondary btn-sm">Unlock</button></form>}
                 {u.pinHash && <form action={unlockUser.bind(null, u.id, true)}><button className="btn-secondary btn-sm">Reset PIN</button></form>}
+                <Link href={`/admin/users/${u.id}/documents`} className="btn-secondary btn-sm">Staff file</Link>
               </div>
               <ActionForm action={updateUser} submitLabel="Save" className="flex flex-wrap items-center gap-3 [&_button]:btn-sm">
                 <input type="hidden" name="id" value={u.id} />
@@ -51,6 +53,7 @@ export default async function Users() {
                   {homes.map((h) => <label key={h.id} className="flex items-center gap-1.5"><input type="checkbox" name="homes" value={h.id} defaultChecked={u.homes.some((x) => x.homeId === h.id)} /> {h.name}</label>)}
                 </div>
                 <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" name="active" defaultChecked={u.active} /> Active</label>
+                <label className="flex items-center gap-1.5 text-sm" title="Can add, change, hold and stop med orders (a second staff member still checks each new one)"><input type="checkbox" name="canEnterOrders" defaultChecked={u.canEnterOrders} /> Med coordinator</label>
                 <input name="password" type="password" className="input w-44" placeholder="Reset password" autoComplete="new-password" />
               </ActionForm>
             </div>

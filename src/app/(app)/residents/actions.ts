@@ -1,10 +1,11 @@
 "use server";
 
+import { canManageOrders } from "@/lib/roles";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { assertUser } from "@/lib/auth";
+import { assertUser, verifyWitness } from "@/lib/auth";
 import { assertResidentAccess, getActiveHome, homesFor } from "@/lib/homes";
 import { audit } from "@/lib/audit";
 import { parseTimes } from "@/lib/schedule";
@@ -46,6 +47,7 @@ function errMsg(e: unknown) {
 
 export async function saveResident(_: FormState, form: FormData): Promise<FormState> {
   let id = String(form.get("id") ?? "");
+  let isNew = false;
   try {
     const user = await assertUser("manageResidents");
     const d = ResidentSchema.parse(Object.fromEntries(form));
@@ -59,6 +61,7 @@ export async function saveResident(_: FormState, form: FormData): Promise<FormSt
       await db.resident.update({ where: { id }, data });
       await audit(user.id, "RESIDENT_UPDATED", "Resident", id, { before, after: data });
     } else {
+      isNew = true;
       const r = await db.resident.create({ data: { ...data, avatarColor: COLORS[Math.floor(Math.random() * COLORS.length)] } });
       id = r.id;
       await audit(user.id, "RESIDENT_ADMITTED", "Resident", id, data);
@@ -67,7 +70,8 @@ export async function saveResident(_: FormState, form: FormData): Promise<FormSt
     return { error: errMsg(e) };
   }
   revalidatePath("/", "layout");
-  redirect(`/residents/${id}`);
+  // New admission: go straight to entering their meds from the admission list.
+  redirect(isNew ? `/residents/${id}/orders/new?admission=1` : `/residents/${id}`);
 }
 
 export async function setResidentStatus(_: FormState, form: FormData): Promise<FormState> {
@@ -88,6 +92,17 @@ export async function setResidentStatus(_: FormState, form: FormData): Promise<F
         },
       });
       if (status === "DISCHARGED") {
+        // Meds that leave with the resident (or go back to the pharmacy) come off the count.
+        const givenTo = String(form.get("givenTo") ?? "").trim();
+        const live = await tx.medOrder.findMany({ where: { residentId: id, status: { not: "DISCONTINUED" }, type: { not: "INJECTION" } } });
+        for (const o of live) {
+          const sent = Number(form.get(`sent_${o.id}`) ?? 0);
+          if (!sent) continue;
+          if (sent < 0 || sent > o.quantityOnHand) throw new Error(`${o.drugName}: can't send ${sent}, only ${o.quantityOnHand} on hand`);
+          if (!givenTo) throw new Error("Say who the meds were given to");
+          await tx.medOrder.update({ where: { id: o.id }, data: { quantityOnHand: o.quantityOnHand - sent } });
+          await tx.inventoryEvent.create({ data: { orderId: o.id, type: "RETURNED", quantity: -sent, balanceAfter: o.quantityOnHand - sent, note: `Sent with resident at discharge, given to ${givenTo}`, userId: user.id } });
+        }
         await tx.medOrder.updateMany({
           where: { residentId: id, status: { not: "DISCONTINUED" } },
           data: { status: "DISCONTINUED", statusReason: "Resident discharged", endDate: new Date(), changedAt: new Date(), changeSummary: "Stopped: resident discharged" },
@@ -131,6 +146,9 @@ const OrderSchema = z
     controlled: z.preprocess((v) => v === "on", z.boolean()),
     schedule: str(5).optional(),
     prescriber: str(120).min(1, "Prescriber is required"),
+    orderSource: z.enum(["PRESCRIPTION", "PHARMACY", "HOSPITAL", "ADMISSION", "PHONE"]).default("PRESCRIPTION"),
+    rxNumber: str(40).optional(),
+    readBack: z.string().optional(),
     startDate: z.string().min(1),
     endDate: z.string().optional(),
     quantityOnHand: z.coerce.number().nonnegative().default(0),
@@ -139,6 +157,7 @@ const OrderSchema = z
   .superRefine((o, ctx) => {
     if (o.type === "SCHEDULED" && parseTimes(o.times ?? "").length === 0)
       ctx.addIssue({ code: "custom", message: "Add at least one administration time (e.g. 08:00, 20:00)" });
+    if (o.orderSource === "PHONE" && o.readBack !== "on") ctx.addIssue({ code: "custom", message: "Read the phone order back to the prescriber and tick the box" });
     if (o.controlled && !o.schedule) ctx.addIssue({ code: "custom", message: "Choose the controlled substance schedule" });
     if (o.type === "INJECTION" && !o.injectionDays) ctx.addIssue({ code: "custom", message: "Enter how many days between injections" });
   });
@@ -146,14 +165,20 @@ const OrderSchema = z
 export async function saveOrder(_: FormState, form: FormData): Promise<FormState> {
   const residentId = String(form.get("residentId"));
   try {
-    const user = await assertUser("manageOrders");
+    const user = await assertUser();
+    if (!canManageOrders(user)) throw new Error("Only nurses, BHPs, admins or a med coordinator can change orders");
     await assertResidentAccess(user, residentId);
     const replaceId = String(form.get("replaceId") ?? "") || null;
     const raw = Object.fromEntries(form);
     const o = OrderSchema.parse(raw);
     const vitals = form.getAll("requiredVitals").map(String).join(",");
+    const { readBack: _readBack, ...fields } = o;
+    void _readBack;
     const data = {
-      ...o,
+      ...fields,
+      rxNumber: o.rxNumber ?? "",
+      verifiedById: null,
+      verifiedAt: null,
       residentId,
       times: o.type === "SCHEDULED" ? parseTimes(o.times ?? "").join(",") : "",
       prnMinHours: o.type === "PRN" ? o.prnMinHours : null,
@@ -203,12 +228,13 @@ export async function saveOrder(_: FormState, form: FormData): Promise<FormState
     return { error: errMsg(e) };
   }
   revalidatePath("/", "layout");
-  redirect(`/residents/${residentId}`);
+  redirect(form.get("another") ? `/residents/${residentId}/orders/new?added=1${form.get("orderSource") === "ADMISSION" ? "&admission=1" : ""}` : `/residents/${residentId}#meds`);
 }
 
 export async function setOrderStatus(_: FormState, form: FormData): Promise<FormState> {
   try {
-    const user = await assertUser("manageOrders");
+    const user = await assertUser();
+    if (!canManageOrders(user)) throw new Error("Only nurses, BHPs, admins or a med coordinator can change orders");
     const id = String(form.get("id"));
     const status = z.enum(["ACTIVE", "ON_HOLD", "DISCONTINUED"]).parse(form.get("status"));
     const reason = String(form.get("reason") ?? "").trim();
@@ -276,4 +302,94 @@ function describeChange(a: Record<string, unknown>, b: Record<string, unknown>) 
   const who = b.prescriber ? ` (${b.prescriber})` : "";
   if (String(a.drugName) !== String(b.drugName)) return `Replaced ${a.drugName} with ${b.drugName} ${b.strength}${who}`;
   return diffs.length ? `Changed: ${diffs.slice(0, 3).join("; ")}${who}` : `Order rewritten, no dose or time change${who}`;
+}
+
+/** Second check: someone other than the person who typed the order confirms it matches the prescription or label. */
+export async function verifyOrder(orderId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const user = await assertUser("administer");
+    const o = await db.medOrder.findUniqueOrThrow({ where: { id: orderId } });
+    await assertResidentAccess(user, o.residentId);
+    if (o.verifiedAt) return { ok: false, error: "Already checked" };
+    if (o.createdById === user.id) return { ok: false, error: "A different staff member has to do the second check" };
+    await db.medOrder.update({ where: { id: orderId }, data: { verifiedById: user.id, verifiedAt: new Date() } });
+    await audit(user.id, "ORDER_VERIFIED", "MedOrder", orderId);
+    revalidatePath("/", "layout");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: errMsg(e) };
+  }
+}
+
+/**
+ * Stop a med and say what happened to what's left: kept (e.g. until the pharmacy picks it up),
+ * returned to the pharmacy, destroyed (controlled meds need a witness), or sent with the resident.
+ */
+export async function discontinueOrder(_: FormState, form: FormData): Promise<FormState> {
+  try {
+    const user = await assertUser();
+    if (!canManageOrders(user)) throw new Error("Only nurses, BHPs, admins or a med coordinator can stop orders");
+    const id = String(form.get("id"));
+    const reason = String(form.get("reason") ?? "").trim();
+    const leftover = z.enum(["KEEP", "RETURNED", "DESTROYED", "SENT"]).parse(form.get("leftover") ?? "KEEP");
+    if (!reason) return { error: "Say why it was stopped (e.g. per Dr. Patel at today's visit)" };
+    const order = await db.medOrder.findUniqueOrThrow({ where: { id } });
+    await assertResidentAccess(user, order.residentId);
+    if (order.status === "DISCONTINUED") return { error: "Already stopped" };
+    const qty = leftover === "KEEP" ? 0 : order.quantityOnHand;
+    const witness = leftover === "DESTROYED" && order.controlled ? await verifyWitness(String(form.get("witnessUser") ?? ""), String(form.get("witnessPass") ?? ""), user.id) : null;
+    const where = String(form.get("leftoverNote") ?? "").trim();
+    if (leftover === "SENT" && !where) return { error: "Say who the meds were given to" };
+    await db.$transaction(async (tx) => {
+      await tx.medOrder.update({
+        where: { id },
+        data: { status: "DISCONTINUED", statusReason: reason, endDate: new Date(), changedAt: new Date(), changeSummary: `Stopped: ${reason}`, quantityOnHand: order.quantityOnHand - qty },
+      });
+      if (qty > 0) {
+        const note = leftover === "RETURNED" ? "Returned to pharmacy after order stopped" : leftover === "DESTROYED" ? "Destroyed after order stopped" : `Sent with resident: ${where}`;
+        await tx.inventoryEvent.create({ data: { orderId: id, type: leftover === "DESTROYED" ? "WASTED" : "RETURNED", quantity: -qty, balanceAfter: order.quantityOnHand - qty, note: where && leftover !== "SENT" ? `${note}. ${where}` : note, userId: user.id, witnessId: witness?.id ?? null } });
+      }
+      await audit(user.id, "ORDER_DISCONTINUED", "MedOrder", id, { reason, leftover, qty, witness: witness?.username }, tx);
+    });
+    revalidatePath("/", "layout");
+    return { message: "Stopped" };
+  } catch (e) {
+    return { error: errMsg(e) };
+  }
+}
+
+/**
+ * Med review (reconciliation): after a hospital stay, a psychiatrist visit, at admission, or monthly.
+ * Staff go through every current med against the new list: keep, hold or stop. Changes to a dose
+ * are made with "Change" on that med. The review is logged and posted as a note for the house.
+ */
+export async function recordMedReview(_: FormState, form: FormData): Promise<FormState> {
+  const residentId = String(form.get("residentId"));
+  try {
+    const user = await assertUser();
+    if (!canManageOrders(user)) throw new Error("Only nurses, BHPs, admins or a med coordinator can review meds");
+    await assertResidentAccess(user, residentId);
+    const why = str(80).min(1, "Pick why you're reviewing").parse(form.get("why") ?? "");
+    const note = String(form.get("note") ?? "").trim();
+    const orders = await db.medOrder.findMany({ where: { residentId, status: { in: ["ACTIVE", "ON_HOLD"] } } });
+    const decisions = orders.map((o) => ({ o, d: String(form.get(`d_${o.id}`) ?? "") }));
+    const missing = decisions.filter((x) => !["KEEP", "HOLD", "STOP"].includes(x.d));
+    if (missing.length) return { error: `Decide on every med (${missing.map((x) => x.o.drugName).join(", ")})` };
+    const now = new Date();
+    await db.$transaction(async (tx) => {
+      for (const { o, d } of decisions) {
+        if (d === "STOP") await tx.medOrder.update({ where: { id: o.id }, data: { status: "DISCONTINUED", statusReason: `Not on the new med list (${why})`, endDate: now, changedAt: now, changeSummary: `Stopped: not on the new med list (${why})` } });
+        if (d === "HOLD" && o.status !== "ON_HOLD") await tx.medOrder.update({ where: { id: o.id }, data: { status: "ON_HOLD", statusReason: `Held at med review (${why})`, changedAt: now, changeSummary: `On hold: med review (${why})` } });
+        if (d === "KEEP" && o.status === "ON_HOLD") await tx.medOrder.update({ where: { id: o.id }, data: { status: "ACTIVE", statusReason: null, changedAt: now, changeSummary: "Hold lifted at med review, give as ordered again" } });
+      }
+      const count = (k: string) => decisions.filter((x) => x.d === k).map((x) => x.o.drugName.split(" (")[0]);
+      const body = [`Med review (${why}) by ${user.name}.`, `Kept: ${count("KEEP").join(", ") || "none"}.`, count("HOLD").length ? `Held: ${count("HOLD").join(", ")}.` : "", count("STOP").length ? `Stopped: ${count("STOP").join(", ")}.` : "", note].filter(Boolean).join(" ");
+      await tx.shiftNote.create({ data: { userId: user.id, residentId, priority: count("STOP").length || count("HOLD").length ? "HIGH" : "NORMAL", body } });
+      await audit(user.id, "MED_REVIEW", "Resident", residentId, { why, note, decisions: decisions.map((x) => ({ id: x.o.id, drug: x.o.drugName, d: x.d })) }, tx);
+    });
+  } catch (e) {
+    return { error: errMsg(e) };
+  }
+  revalidatePath("/", "layout");
+  redirect(`/residents/${residentId}?reviewed=1#meds`);
 }

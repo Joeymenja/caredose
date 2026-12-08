@@ -2,7 +2,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser, medTrainingStatus } from "@/lib/auth";
 import { can } from "@/lib/roles";
+import { db } from "@/lib/db";
 import { getResidentPass, pendingAcks, openReoffers } from "@/lib/queries";
+import { ResidentBar } from "@/components/resident-bar";
+import { residentBarProps } from "@/lib/resident-bar";
 import { CardScanner } from "@/components/card-scanner";
 import { PassProvider, AssistCheck, QuickDose, TookAll, DismissReoffer } from "@/components/quick-dose";
 import { assertResidentAccess, HOME_TYPES } from "@/lib/homes";
@@ -10,7 +13,7 @@ import { Avatar, StatusBadge, Tag, residentName, Banner, Empty } from "@/compone
 import { RecordDose, FollowUpForm, VoidButton, AckButton } from "@/components/record-dose";
 import { age, fmtDateTime, fmtTime, PASS_WINDOW_MIN, vitalsSummary, VITAL_LABELS } from "@/lib/schedule";
 import { HIGH_ALERT } from "@/lib/high-alert";
-import { ArrowLeft, AlertOctagon, BellRing, Syringe, Luggage, Eye, MessageCircleHeart, RotateCcw } from "lucide-react";
+import { ArrowLeft, AlertOctagon, BellRing, Syringe, Luggage, Eye, MessageCircleHeart, RotateCcw, CalendarClock } from "lucide-react";
 
 type Data = NonNullable<Awaited<ReturnType<typeof getResidentPass>>>;
 type Sched = Data["scheduled"][number];
@@ -26,6 +29,8 @@ export default async function ResidentPass({ params }: { params: Promise<{ resid
   const canGive = can(user.role, "administer") && r.status !== "DISCHARGED" && training.ok;
   const acks = await pendingAcks(user.id, r.homeId, r.id);
   const ackIds = new Set(acks.map((a) => a.id));
+  const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
+  const appts = await db.calendarEvent.findMany({ where: { residentId: r.id, cancelledAt: null, startsAt: { gte: dayStart, lt: new Date(dayStart.getTime() + 86400000) } }, orderBy: { startsAt: "asc" } });
   const ht = HOME_TYPES[r.home?.type ?? "OTHER"];
   const onPass = !!activePass;
   const alerts = [...new Set(r.orders.map((o) => o.highAlert).filter(Boolean) as string[])];
@@ -56,16 +61,21 @@ export default async function ResidentPass({ params }: { params: Promise<{ resid
     selfAdmin: r.selfAdminLevel === "INDEPENDENT",
     userInitials: user.initials,
     onPass,
+    holds: { pulse: s.order.holdPulseBelow, sbp: s.order.holdSbpBelow, bg: s.order.holdBgBelow },
   });
 
   return (
     <PassProvider selfAdmin={r.selfAdminLevel === "INDEPENDENT"} userId={user.id} initials={user.initials}>
       <Link href="/pass" className="no-print inline-flex items-center gap-1 text-sm font-bold text-brand-700 hover:underline"><ArrowLeft size={15} /> Everyone</Link>
 
+      <ResidentBar r={residentBarProps(r)} />
       {/* Identity: confirm the right person before every pass */}
-      <div className="card mt-3 overflow-hidden">
+      <div id="resident-header" className="card mt-3 overflow-hidden">
         <div className="flex flex-wrap items-center gap-5 p-5">
-          <Avatar photo={r.photo} first={r.firstName} last={r.lastName} color={r.avatarColor} size={88} />
+          <div className="flex flex-col items-center gap-1">
+            <Avatar photo={r.photo} first={r.firstName} last={r.lastName} color={r.avatarColor} size={104} />
+            {!r.photo && <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900" title="Add one on their profile so every staff member can match face to name">No photo on file</span>}
+          </div>
           <div className="min-w-0 flex-1">
             <h1 className="text-3xl font-semibold">{residentName(r)}</h1>
             <div className="mt-0.5 text-sm text-slate-600">
@@ -81,7 +91,7 @@ export default async function ResidentPass({ params }: { params: Promise<{ resid
             </div>
           </div>
           <div className="no-print flex flex-col gap-2">
-            <Link href={`/residents/${r.id}`} className="btn-secondary btn-sm">Profile &amp; orders</Link>
+            <Link href={`/residents/${r.id}#meds`} className="btn-secondary btn-sm">Meds &amp; profile</Link>
             <Link href={`/reports/mar/${r.id}`} className="btn-secondary btn-sm">MAR</Link>
           </div>
         </div>
@@ -94,6 +104,12 @@ export default async function ResidentPass({ params }: { params: Promise<{ resid
       </div>
 
       <div className="mt-4 space-y-3">
+        {appts.map((a) => (
+          <div key={a.id} data-appt className="flex gap-3 rounded-m3-lg bg-sky-50 p-4 text-sm text-sky-900 ring-1 ring-sky-200">
+            <CalendarClock size={18} className="mt-0.5 shrink-0" />
+            <div><b className="font-medium">Today at {fmtTime(a.startsAt)}: {a.title}</b>{a.location ? ` at ${a.location}` : ""}{a.transport ? ` · ${a.transport}` : ""}. {a.notes || "If they'll be out during a med time, plan the dose before they leave."}</div>
+          </div>
+        ))}
         {r.passNotes && (
           <div className="card-filled flex gap-3 p-4 text-sm text-slate-800">
             <MessageCircleHeart size={18} className="mt-0.5 shrink-0 text-brand-700" />
@@ -279,6 +295,7 @@ function DrugLine({ o }: { o: Sched["order"] }) {
       {o.highAlert && <Tag tone="amber">High alert</Tag>}
       {o.category === "TREATMENT" && <Tag tone="brand">Treatment</Tag>}
       {o.status === "ON_HOLD" && <StatusBadge status="ON_HOLD" />}
+      {!o.verifiedAt && <Tag tone="clay">New, needs second check</Tag>}
     </div>
   );
 }
@@ -291,8 +308,13 @@ function DoseCard({ s, children, canGive }: { s: Sched; user: { initials: string
   const { order: o, time, state, admin } = s;
   const yesterday = time.toDateString() !== new Date().toDateString();
   const tint = state === "DUE" ? "ring-2 ring-amber-300" : state === "LATE" ? "ring-2 ring-rose-300" : "";
+  // Traffic light: green given, amber due or refused (offer again), red late, held or missing.
+  const bar = admin
+    ? admin.status === "GIVEN" ? "bg-brand-600" : admin.status === "REFUSED" || admin.status === "AWAY" ? "bg-amber-500" : "bg-rose-600"
+    : state === "LATE" ? "bg-rose-600" : state === "DUE" ? "bg-amber-500" : "";
   return (
-    <div data-drug={o.drugName} className={`card p-5 ${tint} ${admin ? "bg-paper/60" : ""}`}>
+    <div data-drug={o.drugName} className={`card relative overflow-hidden p-5 pl-6 ${tint} ${admin ? "bg-paper/60" : ""}`}>
+      {bar && <span aria-hidden className={`absolute inset-y-0 left-0 w-1.5 ${bar}`} />}
       <div className="flex flex-wrap items-start gap-4">
         <div className="w-[6.5rem] shrink-0">
           <div className="text-2xl font-semibold leading-none text-slate-800" style={{ fontFamily: "var(--font-display)" }}>{fmtTime(time).replace(" ", " ")}</div>

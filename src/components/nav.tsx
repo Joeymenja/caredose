@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Users, History, KeyRound, House, LayoutGrid, Lock } from "lucide-react";
+import { Users, History, KeyRound, House, LayoutGrid, Lock, MessageCircle } from "lucide-react";
 
-const ICONS = { residents: Users, catchup: History, keys: KeyRound, houses: House, more: LayoutGrid };
+const ICONS = { residents: Users, catchup: History, keys: KeyRound, messages: MessageCircle, houses: House, more: LayoutGrid };
 
 export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; badge?: number; match?: string[] };
 

@@ -2,12 +2,14 @@ import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getActiveHome } from "@/lib/homes";
 import { getCatchUp } from "@/lib/catchup";
+import { db } from "@/lib/db";
 import { signInProblems } from "@/lib/security-alerts";
 import { can } from "@/lib/roles";
+import { FacilityDashboard } from "./facility-dashboard";
 import { AckButton } from "@/components/record-dose";
 import { residentName } from "@/components/ui";
 import { fmtDateTime, fmtTime } from "@/lib/schedule";
-import { ArrowRight, BellRing, CircleAlert, Pill, Luggage, MessageSquareText, KeyRound, TriangleAlert, Ban } from "lucide-react";
+import { ClipboardCheck, ArrowRight, BellRing, CircleAlert, Pill, Luggage, MessageSquareText, KeyRound, TriangleAlert, Ban } from "lucide-react";
 
 const RESULT = { EFFECTIVE: "helped", PARTIAL: "helped a little", NOT_EFFECTIVE: "didn't help" } as Record<string, string>;
 const short = (d: string) => d.split(" (")[0];
@@ -19,7 +21,8 @@ export default async function CatchUp() {
   if (!home) return null;
   const c = await getCatchUp(user, home.id);
   const sec = can(user.role, "viewAudit") ? await signInProblems() : null;
-  const nothing = !c.acks.length && !c.missed.length && !c.prns.length && !c.notTaken.length && !c.passes.length && !c.notes.length && !c.incidents.length;
+  const unchecked = await db.medOrder.findMany({ where: { verifiedAt: null, status: { not: "DISCONTINUED" }, resident: { homeId: home.id, status: { not: "DISCHARGED" } } }, include: { resident: true, createdBy: true }, orderBy: { createdAt: "asc" } });
+  const nothing = !c.acks.length && !c.missed.length && !c.prns.length && !c.notTaken.length && !c.passes.length && !c.notes.length && !c.incidents.length && !unchecked.length;
   const hour = new Date().getHours();
   const hello = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
 
@@ -32,6 +35,8 @@ export default async function CatchUp() {
         </div>
         <Link href="/pass" className="btn-primary">Go to residents <ArrowRight size={18} /></Link>
       </div>
+
+      {can(user.role, "manageTraining") && <FacilityDashboard user={user} />}
 
       <div className="grid gap-3 lg:grid-cols-2">
         {c.acks.length > 0 && (
@@ -71,6 +76,15 @@ export default async function CatchUp() {
               {sec.failed} failed sign-in{sec.failed === 1 ? "" : "s"} in the last 24 hours.
               {sec.locked.length > 0 && <> Locked right now: {sec.locked.map((u) => u.name).join(", ")}.</>} If nobody expected this, check the <Link href="/admin/audit" className="font-medium underline">audit trail</Link>.
             </p>
+          </Card>
+        )}
+        {unchecked.length > 0 && (
+          <Card tone="attention" icon={<ClipboardCheck size={18} />} title={`${unchecked.length} new med${unchecked.length > 1 ? "s need" : " needs"} a second check`} wide>
+            <ul className="space-y-1 text-sm">
+              {unchecked.slice(0, 6).map((o) => (
+                <li key={o.id}><Link href={`/residents/${o.residentId}/orders/${o.id}`} className="font-medium underline">{o.resident.firstName}: {o.drugName} {o.strength}</Link> <span className="text-slate-600">entered by {o.createdBy?.name ?? "?"}{o.createdById === user.id ? " (you, so someone else checks it)" : ""}</span></li>
+              ))}
+            </ul>
           </Card>
         )}
         <Card icon={<KeyRound size={18} />} title={c.keys ? `The med keys are with ${c.keys.user.id === user.id ? "you" : c.keys.user.name}` : "No key count yet"}>
