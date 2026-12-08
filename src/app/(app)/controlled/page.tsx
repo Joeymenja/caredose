@@ -3,21 +3,25 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { PageHeader, Tag, Empty, residentName } from "@/components/ui";
 import { fmtDateTime } from "@/lib/schedule";
+import { getActiveHome } from "@/lib/homes";
 
 export default async function Controlled() {
-  await requireUser();
+  const user = await requireUser();
+  const home = await getActiveHome(user);
+  const homeId = home?.id ?? "__none__";
   const orders = await db.medOrder.findMany({
-    where: { controlled: true, status: { not: "DISCONTINUED" } },
+    where: { controlled: true, status: { not: "DISCONTINUED" }, resident: { homeId, status: { not: "DISCHARGED" } } },
     include: { resident: true },
     orderBy: [{ resident: { room: "asc" } }, { drugName: "asc" }],
   });
-  const counts = await db.shiftCount.findMany({ take: 10, orderBy: { createdAt: "desc" }, include: { outgoing: true, incoming: true } });
+  const counts = await db.shiftCount.findMany({ where: { lines: { some: { order: { resident: { homeId } } } } }, take: 10, orderBy: { createdAt: "desc" }, include: { outgoing: true, incoming: true } });
   return (
     <>
       <PageHeader
+        eyebrow={home?.name}
         title="Controlled medications"
-        subtitle="Running balances update with every dose, delivery and waste."
-        actions={<Link href="/controlled/count" className="btn-primary">Start shift count</Link>}
+        subtitle="Running balances update with every dose, delivery, pass and waste. Count whenever the med keys change hands."
+        actions={<Link href="/controlled/count" className="btn-primary">Count now</Link>}
       />
       <div className="card overflow-x-auto">
         <table className="w-full">
@@ -27,15 +31,15 @@ export default async function Controlled() {
               <tr key={o.id}>
                 <td className="td">{residentName(o.resident)}<div className="text-xs text-slate-500">Room {o.resident.room}</div></td>
                 <td className="td font-semibold">{o.drugName} {o.strength}<div className="text-xs font-normal text-slate-500">{o.doseText} · {o.type === "PRN" ? "PRN" : o.frequencyText}</div></td>
-                <td className="td"><Tag tone="violet">C-{o.schedule}</Tag></td>
-                <td className="td text-lg font-bold">{o.quantityOnHand}</td>
+                <td className="td"><Tag tone="slate">C-{o.schedule}</Tag></td>
+                <td className="td"><span className="text-2xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>{o.quantityOnHand}</span></td>
                 <td className="td text-right"><Link href={`/controlled/${o.id}`} className="btn-secondary btn-sm">Count sheet</Link></td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <h2 className="mb-3 mt-8 text-lg font-bold">Recent shift counts</h2>
+      <h2 className="mb-3 mt-8 text-xl font-semibold">Recent counts</h2>
       {counts.length === 0 ? <Empty>No counts yet.</Empty> : (
         <ul className="card divide-y divide-slate-100">
           {counts.map((c) => (

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
+import { requireResidentAccess } from "@/lib/homes";
 import { db } from "@/lib/db";
 import { can } from "@/lib/roles";
 import { PageHeader, Empty, Tag, residentName } from "@/components/ui";
@@ -15,6 +16,7 @@ const domainLabel = (k: string) => DOMAINS.find((d) => d.key === k)?.label ?? k;
 export default async function CarePlan({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser();
   const { id } = await params;
+  await requireResidentAccess(user, id);
   const r = await db.resident.findUnique({ where: { id } });
   if (!r) notFound();
   const [items, assessments] = await Promise.all([
@@ -49,7 +51,7 @@ export default async function CarePlan({ params }: { params: Promise<{ id: strin
               <div className="flex flex-wrap items-center gap-2">
                 <Tag tone="brand">{domainLabel(it.domain)}</Tag>
                 <span className="font-semibold">{it.need}</span>
-                <span className="ml-auto text-xs text-slate-500">{FREQ_LABELS[it.frequency]} · {it.shifts.split(",").map((s) => SHIFTS.find((x) => x.key === s)?.label).join(", ")} shift</span>
+                <span className="ml-auto text-xs text-slate-500">{FREQ_LABELS[it.frequency]} · {it.shifts.split(",").map((s) => SHIFTS.find((x) => x.key === s)?.label).join(", ")}</span>
               </div>
               <p className="mt-1 text-sm text-slate-700">{it.intervention}</p>
               {manage && (

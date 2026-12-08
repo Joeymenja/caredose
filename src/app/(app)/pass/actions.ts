@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { assertUser } from "@/lib/auth";
+import { assertUser, assertCanAdminister } from "@/lib/auth";
+import { assertResidentAccess } from "@/lib/homes";
 import { audit } from "@/lib/audit";
 import { can } from "@/lib/roles";
 import { addDays, fmtTime, holdTriggers, isLate, PASS_WINDOW_MIN, prnEligibility, type Vitals } from "@/lib/schedule";
@@ -18,6 +19,9 @@ const RecordSchema = z.object({
   status: z.enum(["GIVEN", "REFUSED", "HELD", "AWAY", "UNAVAILABLE"]),
   reason: z.string().trim().max(500).optional().nullable(),
   note: z.string().trim().max(1000).optional().nullable(),
+  rightsChecked: z.boolean().optional(),
+  observed: z.boolean().optional(),
+  prnBefore: num,
   vitals: z
     .object({ bpSys: num, bpDia: num, pulse: num, bg: num, pain: num, temp: num, spo2: num })
     .partial()
@@ -40,10 +44,12 @@ function requiredVitalsMissing(required: string, v: Vitals) {
 
 export async function recordAdministration(input: z.input<typeof RecordSchema>): Promise<ActionResult> {
   try {
-    const user = await assertUser("administer");
+    const user = await assertCanAdminister();
     const data = RecordSchema.parse(input);
     const order = await db.medOrder.findUnique({ where: { id: data.orderId }, include: { resident: true } });
     if (!order) return { ok: false, error: "Order not found" };
+    await assertResidentAccess(user, order.residentId);
+    if (order.type === "INJECTION") return { ok: false, error: "Record long-acting injections from the Injections page" };
     if (order.resident.status === "DISCHARGED") return { ok: false, error: "Resident is discharged" };
     if (order.status === "DISCONTINUED") return { ok: false, error: "This order is discontinued" };
     if (order.status === "ON_HOLD" && data.status === "GIVEN") return { ok: false, error: "This order is on hold and can't be given" };
@@ -60,6 +66,12 @@ export async function recordAdministration(input: z.input<typeof RecordSchema>):
     if (data.status !== "GIVEN" && !data.reason) return { ok: false, error: "Please give a reason" };
 
     if (data.status === "GIVEN") {
+      const ack = await db.orderAck.findFirst({ where: { orderId: order.id, userId: user.id, ackAt: { gte: order.changedAt } } });
+      if (!ack && order.changedAt > addDays(now, -14)) return { ok: false, error: "This order changed recently. Read the change and tap “Got it” before signing." };
+      const onPass = await db.leavePass.findFirst({ where: { residentId: order.residentId, returnedAt: null } });
+      if (onPass) return { ok: false, error: "Resident is out on a home pass. Record this dose as Away, or check them back in first." };
+      if (!data.rightsChecked) return { ok: false, error: "Confirm the rights check (right person, med, dose, route and time) before signing" };
+      if (isPrn && data.prnBefore == null) return { ok: false, error: "Rate how the resident is feeling (0-10) before giving a PRN" };
       const missing = requiredVitalsMissing(order.requiredVitals, vitals);
       if (missing.length) return { ok: false, error: `Enter ${missing.join(", ")} before giving this med` };
       const hits = holdTriggers(order, vitals);
@@ -92,6 +104,9 @@ export async function recordAdministration(input: z.input<typeof RecordSchema>):
           late,
           reason: data.reason || null,
           note: data.note || null,
+          rightsChecked: data.status === "GIVEN" && !!data.rightsChecked,
+          observed: data.status === "GIVEN" && !!data.observed,
+          prnBefore: isPrn && data.status === "GIVEN" ? data.prnBefore : null,
           vitals: Object.keys(vitals).length ? JSON.stringify(vitals) : null,
           followUpDueAt: isPrn && data.status === "GIVEN" ? new Date(now.getTime() + order.prnFollowUpMins * 60000) : null,
           userId: user.id,
@@ -118,26 +133,34 @@ export async function recordAdministration(input: z.input<typeof RecordSchema>):
     });
 
     revalidatePath("/", "layout");
-    const label = { GIVEN: "Given", REFUSED: "Refusal", HELD: "Hold", AWAY: "Away", UNAVAILABLE: "Unavailable" }[data.status];
-    return { ok: true, message: `${label} recorded for ${order.drugName}${result.late ? " (late)" : ""}` };
+    const label = { GIVEN: "Signed", REFUSED: "Refusal recorded", HELD: "Hold recorded", AWAY: "Away recorded", UNAVAILABLE: "Unavailable recorded" }[data.status];
+    return { ok: true, message: `${label}: ${order.drugName.split(" (")[0]}${result.late ? " (late)" : ""}` };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Something went wrong" };
   }
 }
 
-export async function recordFollowUp(input: { adminId: string; result: string; note?: string }): Promise<ActionResult> {
+export async function recordFollowUp(input: { adminId: string; result?: string; after?: number | string | null; note?: string }): Promise<ActionResult> {
   try {
     const user = await assertUser("administer");
-    const result = z.enum(["EFFECTIVE", "PARTIAL", "NOT_EFFECTIVE"]).parse(input.result);
     const admin = await db.administration.findUnique({ where: { id: input.adminId } });
     if (!admin || admin.followUpAt || admin.voidedAt) return { ok: false, error: "Follow-up not needed" };
+    await assertResidentAccess(user, admin.residentId);
+    const after = input.after === "" || input.after == null ? null : Number(input.after);
+    if (after != null && (!Number.isInteger(after) || after < 0 || after > 10)) return { ok: false, error: "Rating must be 0 to 10" };
+    if (admin.prnBefore != null && after == null) return { ok: false, error: "Rate how the resident feels now (0-10)" };
+    // With before/after ratings, the result follows from the numbers so it's consistent across staff.
+    const result =
+      after != null && admin.prnBefore != null
+        ? after <= admin.prnBefore - 3 || after <= 2 ? "EFFECTIVE" : after < admin.prnBefore ? "PARTIAL" : "NOT_EFFECTIVE"
+        : z.enum(["EFFECTIVE", "PARTIAL", "NOT_EFFECTIVE"]).parse(input.result);
     await db.administration.update({
       where: { id: admin.id },
-      data: { followUpResult: result, followUpNote: input.note?.trim() || null, followUpAt: new Date(), followUpById: user.id },
+      data: { followUpResult: result, prnAfter: after, followUpNote: input.note?.trim() || null, followUpAt: new Date(), followUpById: user.id },
     });
-    await audit(user.id, "PRN_FOLLOWUP", "Administration", admin.id, { result, note: input.note });
+    await audit(user.id, "PRN_FOLLOWUP", "Administration", admin.id, { result, before: admin.prnBefore, after, note: input.note });
     revalidatePath("/", "layout");
-    return { ok: true, message: "Follow-up recorded" };
+    return { ok: true, message: result === "EFFECTIVE" ? "Recorded: it helped" : result === "PARTIAL" ? "Recorded: helped a little" : "Recorded: didn't help. Consider telling the BHP or nurse." };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Something went wrong" };
   }
@@ -151,8 +174,9 @@ export async function voidAdministration(input: { adminId: string; reason: strin
     if (!reason) return { ok: false, error: "A reason is required" };
     const admin = await db.administration.findUnique({ where: { id: input.adminId }, include: { order: true } });
     if (!admin || admin.voidedAt) return { ok: false, error: "Entry not found" };
+    await assertResidentAccess(user, admin.residentId);
     const own = admin.userId === user.id && Date.now() - admin.recordedAt.getTime() < 12 * 3600000;
-    if (!own && !can(user.role, "manageOrders")) return { ok: false, error: "Only the person who documented it (this shift) or a nurse can correct it" };
+    if (!own && !can(user.role, "manageOrders")) return { ok: false, error: "Only the person who documented it (within 12 hours) or a nurse can correct it" };
 
     await db.$transaction(async (tx) => {
       await tx.administration.update({ where: { id: admin.id }, data: { voidedAt: new Date(), voidedById: user.id, voidReason: reason } });
@@ -168,6 +192,60 @@ export async function voidAdministration(input: { adminId: string; reason: strin
     });
     revalidatePath("/", "layout");
     return { ok: true, message: "Entry struck out" };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Something went wrong" };
+  }
+}
+
+/** Staff confirms they've read a new or changed order. */
+export async function acknowledgeOrders(orderIds: string[]): Promise<ActionResult> {
+  try {
+    const user = await assertUser();
+    const ids = z.array(z.string().min(1)).max(200).parse(orderIds);
+    for (const id of ids) {
+      const o = await db.medOrder.findUnique({ where: { id }, select: { residentId: true } });
+      if (!o) continue;
+      await assertResidentAccess(user, o.residentId);
+      await db.orderAck.create({ data: { orderId: id, userId: user.id } });
+    }
+    await audit(user.id, "ORDER_ACK", "MedOrder", null, { orderIds: ids });
+    revalidatePath("/", "layout");
+    return { ok: true, message: ids.length > 1 ? `${ids.length} changes acknowledged` : "Acknowledged" };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Something went wrong" };
+  }
+}
+
+const InjectionSchema = z.object({
+  orderId: z.string().min(1),
+  status: z.enum(["GIVEN", "REFUSED", "UNAVAILABLE"]),
+  givenOn: z.string().min(8),
+  site: z.string().trim().max(100).optional(),
+  givenAt: z.string().trim().max(200).optional(),
+  note: z.string().trim().max(1000).optional(),
+});
+
+/** Long-acting injections are given by a nurse or at a clinic; staff records that it happened and where. */
+export async function recordInjection(input: z.input<typeof InjectionSchema>): Promise<ActionResult> {
+  try {
+    const user = await assertUser("administer");
+    const data = InjectionSchema.parse(input);
+    const order = await db.medOrder.findUnique({ where: { id: data.orderId } });
+    if (!order || order.type !== "INJECTION") return { ok: false, error: "Injection order not found" };
+    await assertResidentAccess(user, order.residentId);
+    const when = new Date(data.givenOn + "T12:00:00");
+    if (isNaN(when.getTime()) || when > addDays(new Date(), 1)) return { ok: false, error: "Pick the date it was given (not in the future)" };
+    if (data.status === "GIVEN" && !data.site) return { ok: false, error: "Enter the injection site" };
+    if (data.status !== "GIVEN" && !data.note) return { ok: false, error: "Add a note explaining what happened" };
+    const a = await db.administration.create({
+      data: {
+        orderId: order.id, residentId: order.residentId, recordedAt: when, status: data.status, userId: user.id, rightsChecked: data.status === "GIVEN",
+        injectionSite: data.site || null, givenAt: data.givenAt || null, note: data.note || null, reason: data.status === "REFUSED" ? data.note : null,
+      },
+    });
+    await audit(user.id, `INJECTION_${data.status}`, "Administration", a.id, { order: order.drugName, site: data.site, givenAt: data.givenAt, date: data.givenOn });
+    revalidatePath("/", "layout");
+    return { ok: true, message: data.status === "GIVEN" ? "Injection recorded. Next due date updated." : "Recorded" };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Something went wrong" };
   }

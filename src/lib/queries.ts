@@ -22,11 +22,12 @@ export type Slot = {
 const LIVE_ORDER = { status: { in: ["ACTIVE", "ON_HOLD"] } };
 
 /** Today's pass status for every current resident. Drives the dashboard, nav badges and pass list. */
-export async function getPassBoard(now = new Date()) {
+export async function getPassBoard(homeId: string | null | undefined, now = new Date()) {
   const dayStart = addDays(startOfDay(now), -1);
   const dayEnd = addDays(startOfDay(now), 1);
+  const home = homeId ?? "__none__";
   const residents = await db.resident.findMany({
-    where: { status: { in: ["ACTIVE", "AWAY"] } },
+    where: { status: { in: ["ACTIVE", "AWAY"] }, homeId: home },
     orderBy: [{ wing: "asc" }, { room: "asc" }],
     include: {
       orders: { where: LIVE_ORDER },
@@ -35,13 +36,13 @@ export async function getPassBoard(now = new Date()) {
   });
 
   const followUps = await db.administration.findMany({
-    where: { voidedAt: null, status: "GIVEN", followUpDueAt: { not: null, lte: now }, followUpAt: null, resident: { status: { not: "DISCHARGED" } } },
+    where: { voidedAt: null, status: "GIVEN", order: { type: "PRN" }, followUpDueAt: { not: null, lte: now }, followUpAt: null, resident: { status: { not: "DISCHARGED" }, homeId: home } },
     include: { order: true, resident: true },
     orderBy: { followUpDueAt: "asc" },
   });
 
   const lowStock = await db.medOrder.count({
-    where: { status: "ACTIVE", quantityOnHand: { lte: db.medOrder.fields.refillThreshold }, refillRequested: null },
+    where: { status: "ACTIVE", type: { not: "INJECTION" }, quantityOnHand: { lte: db.medOrder.fields.refillThreshold }, refillRequested: null, resident: { homeId: home, status: { not: "DISCHARGED" } } },
   });
 
   const rows = residents.map((r) => {
@@ -61,9 +62,11 @@ export async function getPassBoard(now = new Date()) {
     return { resident: r, slots, due, late, done, total: slots.length, next };
   });
 
+  const injections = await injectionsDue(home, now);
   return {
     rows,
     followUps,
+    injections,
     totals: {
       due: rows.reduce((n, r) => n + r.due, 0),
       late: rows.reduce((n, r) => n + r.late, 0),
@@ -71,6 +74,7 @@ export async function getPassBoard(now = new Date()) {
       scheduled: rows.reduce((n, r) => n + r.total, 0),
       followUps: followUps.length,
       lowStock,
+      injectionsDue: injections.filter((i) => i.daysLeft <= 3).length,
     },
   };
 }
@@ -81,6 +85,7 @@ export async function getResidentPass(residentId: string, now = new Date()) {
   const resident = await db.resident.findUnique({
     where: { id: residentId },
     include: {
+      home: true,
       orders: { where: LIVE_ORDER, orderBy: [{ type: "desc" }, { drugName: "asc" }] },
     },
   });
@@ -114,5 +119,38 @@ export async function getResidentPass(residentId: string, now = new Date()) {
       return { order: o, history, eligibility: o.status === "ON_HOLD" ? { ok: false, reason: "Order on hold" } : prnEligibility(o, given, now) };
     });
 
-  return { resident, scheduled, prn };
+  const injections = resident.orders.filter((o) => o.type === "INJECTION");
+  const activePass = await db.leavePass.findFirst({ where: { residentId, returnedAt: null }, include: { meds: { include: { order: true } } } });
+  return { resident, scheduled, prn, injections, activePass };
+}
+
+/** Long-acting injections (e.g. monthly antipsychotic shots) and when each is next due. */
+export async function injectionsDue(homeId: string, now = new Date()) {
+  const orders = await db.medOrder.findMany({
+    where: { type: "INJECTION", status: "ACTIVE", resident: { homeId, status: { not: "DISCHARGED" } } },
+    include: { resident: true, administrations: { where: { voidedAt: null, status: "GIVEN" }, orderBy: { recordedAt: "desc" }, take: 1 } },
+  });
+  return orders
+    .map((o) => {
+      const last = o.administrations[0]?.recordedAt ?? null;
+      const interval = o.injectionDays ?? 28;
+      const due = last ? addDays(startOfDay(last), interval) : startOfDay(o.startDate);
+      const daysLeft = Math.round((startOfDay(due).getTime() - startOfDay(now).getTime()) / 86400000);
+      return { order: o, resident: o.resident, last, due, daysLeft, interval };
+    })
+    .sort((a, b) => a.daysLeft - b.daysLeft);
+}
+
+/** Orders that changed recently which this staff member hasn't acknowledged yet. */
+export async function pendingAcks(userId: string, homeId: string | null | undefined, residentId?: string, now = new Date()) {
+  const since = addDays(now, -14);
+  const orders = await db.medOrder.findMany({
+    where: {
+      changedAt: { gte: since },
+      resident: { homeId: homeId ?? "__none__", status: { not: "DISCHARGED" }, ...(residentId ? { id: residentId } : {}) },
+    },
+    include: { resident: true, acks: { where: { userId }, orderBy: { ackAt: "desc" }, take: 1 }, createdBy: true },
+    orderBy: { changedAt: "desc" },
+  });
+  return orders.filter((o) => !o.acks[0] || o.acks[0].ackAt < o.changedAt);
 }

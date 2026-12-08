@@ -4,17 +4,19 @@ import { PageHeader, residentName } from "@/components/ui";
 import { ActionForm } from "@/components/action-form";
 import { WitnessFields } from "@/components/witness-fields";
 import { submitShiftCount } from "../../inventory/actions";
+import { getActiveHome } from "@/lib/homes";
 
 export default async function ShiftCountPage() {
   const user = await requireUser("inventory");
+  const home = await getActiveHome(user);
   const orders = await db.medOrder.findMany({
-    where: { controlled: true, status: { not: "DISCONTINUED" } },
+    where: { controlled: true, status: { not: "DISCONTINUED" }, resident: { homeId: home?.id ?? "__none__", status: { not: "DISCHARGED" } } },
     include: { resident: true },
     orderBy: [{ resident: { room: "asc" } }, { drugName: "asc" }],
   });
   return (
     <>
-      <PageHeader title="Shift narcotic count" subtitle={`Outgoing: ${user.name}. Count each card or bottle with the incoming staff member, then both sign.`} />
+      <PageHeader eyebrow={home?.name} title="Controlled med count" subtitle={`Counting: ${user.name}. Count each card or bottle together with the person taking the keys, then both sign.`} />
       <div className="card p-6">
         <ActionForm action={submitShiftCount} submitLabel="Sign and save count">
           <p className="text-sm text-slate-600">Enter what you physically count. The expected balance is hidden so the count is blind.</p>
@@ -33,7 +35,7 @@ export default async function ShiftCountPage() {
             <label className="label">Note (required if anything doesn&apos;t match)</label>
             <textarea name="note" className="input" rows={2} />
           </div>
-          <WitnessFields />
+          <WitnessFields title="Person taking the keys" />
         </ActionForm>
       </div>
     </>

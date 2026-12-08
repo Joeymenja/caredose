@@ -1,6 +1,6 @@
 import type { Resident } from "@prisma/client";
 
-export function ResidentFields({ r }: { r?: Resident }) {
+export function ResidentFields({ r, homes, activeHomeId }: { r?: Resident; homes?: { id: string; name: string }[]; activeHomeId?: string }) {
   const v = (k: keyof Resident) => (r?.[k] as string | undefined) ?? undefined;
   return (
     <div className="grid gap-4 sm:grid-cols-2">
@@ -21,14 +21,35 @@ export function ResidentFields({ r }: { r?: Resident }) {
           <option>Full code</option><option>DNR</option><option>DNR / DNI</option><option>POLST on file</option>
         </select>
       </div>
-      <F label="Room" name="room" d={v("room")} required />
-      <F label="Wing / unit" name="wing" d={v("wing")} required />
+      {homes && homes.length > 1 ? (
+        <div>
+          <label className="label">Home</label>
+          <select name="homeId" className="input" defaultValue={r?.homeId ?? activeHomeId}>{homes.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}</select>
+        </div>
+      ) : <input type="hidden" name="homeId" value={r?.homeId ?? activeHomeId ?? ""} />}
+      <F label="Room / bed" name="room" d={v("room")} required />
+      <F label="Hall / unit" name="wing" d={v("wing") ?? "Main"} required />
+      <div>
+        <label className="label">Legal status</label>
+        <select name="legalStatus" className="input" defaultValue={r?.legalStatus ?? "Voluntary"}>
+          <option>Voluntary</option><option>Court-ordered treatment</option><option>Guardian</option><option>Probation / parole condition</option>
+        </select>
+      </div>
+      <F label="Guardian / fiduciary (if any)" name="guardian" d={v("guardian")} />
+      <div>
+        <label className="label">Medications</label>
+        <select name="selfAdminLevel" className="input" defaultValue={r?.selfAdminLevel ?? "ASSIST"}>
+          <option value="ASSIST">Staff assist with self-administration</option>
+          <option value="INDEPENDENT">Self-administers (staff monitor)</option>
+        </select>
+      </div>
+      <F label="Psychiatric prescriber" name="psychiatrist" d={v("psychiatrist")} />
       <F label="Allergies (NKDA if none)" name="allergies" d={v("allergies") ?? "NKDA"} required wide />
       <F label="Diagnoses" name="diagnoses" d={v("diagnoses")} wide />
       <F label="Primary physician" name="physician" d={v("physician")} />
       <F label="Physician phone" name="physicianPhone" d={v("physicianPhone")} />
       <F label="Pharmacy" name="pharmacy" d={v("pharmacy")} />
-      <F label="Emergency contact / POA" name="emergencyContact" d={v("emergencyContact")} />
+      <F label="Emergency contact" name="emergencyContact" d={v("emergencyContact")} />
       <F label="Diet / swallowing notes" name="dietNotes" d={v("dietNotes")} wide />
     </div>
   );

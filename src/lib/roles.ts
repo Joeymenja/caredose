@@ -1,23 +1,36 @@
-export const ROLES = ["ADMIN", "NURSE", "MEDTECH", "VIEWER"] as const;
+export const ROLES = ["ADMIN", "NURSE", "BHP", "BHT", "MEDTECH", "VIEWER"] as const;
 export type Role = (typeof ROLES)[number];
 
 export const ROLE_LABELS: Record<Role, string> = {
   ADMIN: "Administrator",
   NURSE: "Nurse",
-  MEDTECH: "Med tech",
+  BHP: "Behavioral health professional",
+  BHT: "Behavioral health tech",
+  MEDTECH: "Med tech / caregiver",
   VIEWER: "Read only",
+};
+
+export const ROLE_SHORT: Record<Role, string> = {
+  ADMIN: "Admin",
+  NURSE: "RN/LPN",
+  BHP: "BHP",
+  BHT: "BHT",
+  MEDTECH: "Caregiver",
+  VIEWER: "Viewer",
 };
 
 /** What each role may do. Checked on the server in every action. */
 export const CAN = {
-  administer: ["ADMIN", "NURSE", "MEDTECH"],
-  manageOrders: ["ADMIN", "NURSE"],
-  manageResidents: ["ADMIN", "NURSE"],
-  inventory: ["ADMIN", "NURSE", "MEDTECH"],
-  witness: ["ADMIN", "NURSE", "MEDTECH"],
-  notes: ["ADMIN", "NURSE", "MEDTECH"],
+  administer: ["ADMIN", "NURSE", "BHP", "BHT", "MEDTECH"],
+  manageOrders: ["ADMIN", "NURSE", "BHP"],
+  manageResidents: ["ADMIN", "NURSE", "BHP"],
+  inventory: ["ADMIN", "NURSE", "BHP", "BHT", "MEDTECH"],
+  witness: ["ADMIN", "NURSE", "BHP", "BHT", "MEDTECH"],
+  notes: ["ADMIN", "NURSE", "BHP", "BHT", "MEDTECH"],
   manageUsers: ["ADMIN"],
+  manageTraining: ["ADMIN", "NURSE", "BHP"],
   viewAudit: ["ADMIN"],
+  allHomes: ["ADMIN"],
 } satisfies Record<string, Role[]>;
 
 export type Permission = keyof typeof CAN;
@@ -25,3 +38,6 @@ export type Permission = keyof typeof CAN;
 export function can(role: string | undefined, permission: Permission) {
   return !!role && (CAN[permission] as readonly string[]).includes(role);
 }
+
+/** Roles whose med assistance depends on a current medication training record. */
+export const NEEDS_MED_TRAINING: readonly string[] = ["BHT", "MEDTECH"];

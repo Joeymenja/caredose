@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { PageHeader, StatusBadge, Tag, Empty, residentName } from "@/components/ui";
+import { PageHeader, StatusBadge, Tag, Empty, residentName, Stat } from "@/components/ui";
+import { getActiveHome } from "@/lib/homes";
 import { addDays, fmtDateTime, fmtTime, PASS_WINDOW_MIN, slotsForDay, startOfDay } from "@/lib/schedule";
 
 function ymd(d: Date) {
@@ -9,7 +10,9 @@ function ymd(d: Date) {
 }
 
 export default async function Reports({ searchParams }: { searchParams: Promise<{ from?: string; to?: string }> }) {
-  await requireUser();
+  const user = await requireUser();
+  const home = await getActiveHome(user);
+  const homeId = home?.id ?? "__none__";
   const sp = await searchParams;
   const now = new Date();
   const from = sp.from ? new Date(sp.from + "T00:00:00") : addDays(startOfDay(now), -6);
@@ -17,20 +20,20 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
   const end = addDays(to, 1);
 
   const admins = await db.administration.findMany({
-    where: { voidedAt: null, recordedAt: { gte: from, lt: end } },
+    where: { voidedAt: null, recordedAt: { gte: from, lt: end }, resident: { homeId } },
     include: { order: true, resident: true, user: true },
     orderBy: { recordedAt: "desc" },
   });
   const exceptions = admins.filter((a) => a.status !== "GIVEN" || a.late);
-  const prn = admins.filter((a) => a.scheduledFor === null && a.status === "GIVEN");
+  const prn = admins.filter((a) => a.order.type === "PRN" && a.status === "GIVEN");
 
   // Missed = scheduled doses whose window has closed with nothing documented.
   const orders = await db.medOrder.findMany({
-    where: { type: "SCHEDULED", startDate: { lt: end }, OR: [{ endDate: null }, { endDate: { gte: from } }], resident: { status: { not: "DISCHARGED" } } },
+    where: { type: "SCHEDULED", startDate: { lt: end }, OR: [{ endDate: null }, { endDate: { gte: from } }], resident: { status: { not: "DISCHARGED" }, homeId } },
     include: { resident: true },
   });
   const documented = await db.administration.findMany({
-    where: { voidedAt: null, scheduledFor: { gte: from, lt: end } },
+    where: { voidedAt: null, scheduledFor: { gte: from, lt: end }, resident: { homeId } },
     select: { orderId: true, scheduledFor: true },
   });
   const docSet = new Set(documented.map((d) => `${d.orderId}|${d.scheduledFor!.getTime()}`));
@@ -48,32 +51,40 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
   }
   missed.sort((a, b) => b.time.getTime() - a.time.getTime());
 
-  const residents = await db.resident.findMany({ where: { status: { not: "DISCHARGED" } }, orderBy: { lastName: "asc" } });
+  const residents = await db.resident.findMany({ where: { status: { not: "DISCHARGED" }, homeId }, orderBy: { lastName: "asc" } });
   const month = ymd(now).slice(0, 7);
   const prnEff = { EFFECTIVE: 0, PARTIAL: 0, NOT_EFFECTIVE: 0, pending: 0 };
   prn.forEach((p) => (p.followUpResult ? prnEff[p.followUpResult as keyof typeof prnEff]++ : prnEff.pending++));
 
   return (
     <>
-      <PageHeader title="Reports" subtitle={`${from.toLocaleDateString("en-US")} to ${to.toLocaleDateString("en-US")}`} />
+      <PageHeader eyebrow={home?.name} title="Reports" subtitle={`${from.toLocaleDateString("en-US")} to ${to.toLocaleDateString("en-US")}. Everything a manager, nurse or surveyor asks for, ready to print.`} />
       <form className="no-print mb-6 flex flex-wrap items-end gap-3">
         <div><label className="label">From</label><input type="date" name="from" defaultValue={ymd(from)} className="input" /></div>
         <div><label className="label">To</label><input type="date" name="to" defaultValue={ymd(to)} className="input" /></div>
         <button className="btn-primary">Run</button>
       </form>
 
-      <section className="card mb-6 p-4">
-        <h2 className="mb-2 font-bold">Monthly MAR printouts</h2>
-        <div className="flex flex-wrap gap-2">
-          {residents.map((r) => <Link key={r.id} href={`/reports/mar/${r.id}?month=${month}`} className="btn-secondary btn-sm">{residentName(r)}</Link>)}
+      <section className="card mb-6 p-5">
+        <h2 className="mb-1 text-lg font-semibold">Per-resident printouts</h2>
+        <p className="mb-3 text-sm text-slate-600">Monthly MAR, and a one-page summary to take to psychiatry appointments (adherence, refusals, PRN use and whether it helped).</p>
+        <div className="divide-y divide-slate-100">
+          {residents.map((r) => (
+            <div key={r.id} className="flex flex-wrap items-center gap-2 py-2">
+              <span className="mr-auto font-bold">{residentName(r)}</span>
+              <Link href={`/reports/psych/${r.id}`} className="btn-secondary btn-sm">Psychiatrist report</Link>
+              <Link href={`/reports/mar/${r.id}?month=${month}`} className="btn-secondary btn-sm">MAR</Link>
+              <Link href={`/residents/${r.id}/med-list`} className="btn-secondary btn-sm">Med list</Link>
+            </div>
+          ))}
         </div>
       </section>
 
       <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <div className="card p-4"><div className="label">Doses documented</div><div className="text-3xl font-bold">{admins.length}</div></div>
-        <div className="card p-4"><div className="label">Missed (undocumented)</div><div className="text-3xl font-bold text-rose-600">{missed.length}</div></div>
-        <div className="card p-4"><div className="label">Refused / held / other</div><div className="text-3xl font-bold text-amber-600">{exceptions.filter((e) => e.status !== "GIVEN").length}</div></div>
-        <div className="card p-4"><div className="label">Given late</div><div className="text-3xl font-bold text-amber-600">{exceptions.filter((e) => e.late && e.status === "GIVEN").length}</div></div>
+        <Stat label="Doses documented" value={admins.length} />
+        <Stat label="Missed (blank)" value={missed.length} tone={missed.length ? "rose" : "slate"} />
+        <Stat label="Refused / held / other" value={exceptions.filter((e) => e.status !== "GIVEN").length} tone="amber" />
+        <Stat label="Signed late" value={exceptions.filter((e) => e.late && e.status === "GIVEN").length} tone="amber" />
       </div>
 
       <Section title={`Missed doses (${missed.length})`}>
@@ -100,7 +111,7 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
                 <td className="td">{a.order.drugName} {a.order.strength}</td>
                 <td className="td"><StatusBadge status={a.status} />{a.late && <> <Tag tone="rose">late</Tag></>}</td>
                 <td className="td text-xs">{[a.reason, a.note].filter(Boolean).join(" · ")}</td>
-                <td className="td">{a.user.initials}</td>
+                <td className="td"><span className="initials">{a.user.initials}</span></td>
               </tr>
             ))}
           </Table>
@@ -119,8 +130,8 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
                 <td className="td">{residentName(a.resident)}</td>
                 <td className="td">{a.order.drugName} {a.order.strength}{a.order.controlled && <> <Tag tone="violet">C-{a.order.schedule}</Tag></>}</td>
                 <td className="td text-xs">{a.reason}</td>
-                <td className="td text-xs">{a.followUpResult ? `${a.followUpResult.toLowerCase().replace("_", " ")}${a.followUpNote ? `: ${a.followUpNote}` : ""}` : <Tag tone="amber">pending</Tag>}</td>
-                <td className="td">{a.user.initials}</td>
+                <td className="td text-xs">{a.prnBefore != null && <Tag>{a.prnBefore}{a.prnAfter != null ? ` → ${a.prnAfter}` : ""}/10</Tag>} {a.followUpResult ? `${a.followUpResult.toLowerCase().replace("_", " ")}${a.followUpNote ? `: ${a.followUpNote}` : ""}` : <Tag tone="amber">pending</Tag>}</td>
+                <td className="td"><span className="initials">{a.user.initials}</span></td>
               </tr>
             ))}
           </Table>
@@ -131,7 +142,7 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return <section className="mb-8"><h2 className="mb-3 text-lg font-bold">{title}</h2>{children}</section>;
+  return <section className="mb-8"><h2 className="mb-3 text-xl font-semibold">{title}</h2>{children}</section>;
 }
 
 function Table({ head, children }: { head: string[]; children: React.ReactNode }) {

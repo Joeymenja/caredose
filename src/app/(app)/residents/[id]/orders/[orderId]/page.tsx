@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
+import { requireResidentAccess } from "@/lib/homes";
 import { db } from "@/lib/db";
 import { can } from "@/lib/roles";
 import { PageHeader, StatusBadge, Tag, residentName } from "@/components/ui";
@@ -11,7 +12,8 @@ import { fmtDate, fmtDateTime } from "@/lib/schedule";
 
 export default async function OrderDetail({ params, searchParams }: { params: Promise<{ id: string; orderId: string }>; searchParams: Promise<{ change?: string }> }) {
   const user = await requireUser();
-  const { orderId } = await params;
+  const { orderId, id } = await params;
+  await requireResidentAccess(user, id);
   const { change } = await searchParams;
   const o = await db.medOrder.findUnique({ where: { id: orderId }, include: { resident: true, createdBy: true } });
   if (!o) notFound();

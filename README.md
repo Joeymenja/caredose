@@ -1,8 +1,24 @@
 # CareDose
 
-An original eMAR (electronic medication administration record) for assisted living and memory care, built as a learning project.
+An original eMAR (electronic medication administration record) built for group homes, starting with Arizona behavioral health residential facilities (BHRFs), where behavioral health techs assist residents with self-administration. Also supports assisted living homes.
 
 > **Demo data only.** Every resident and staff member in the seed data is made up. Don't put real resident information in this app until the "Before real use" list below is done.
+
+## What's new: BHRF edition
+
+- **Warm, paper-MAR design**: off-white paper, soft cards, initials in "ink", Fraunces + Nunito type
+- **Shared-tablet sign-in**: register a tablet to a home once, then staff tap their name and enter a 4-6 digit PIN. Auto sign-out after 15 idle minutes (with a 60-second warning), "Sign off & switch user", and lockout after 5 wrong tries
+- **Multiple homes** with home types (BHRF, assisted living, DDD group home, sober living). Staff only see the homes they're assigned to; wording adapts (residents/clients, Taken/Given)
+- **No shifts**: everything is time based (morning, evening, overnight), so anyone can sign in at any time
+- **Assisted self-administration**: five-rights check, "I watched them take it", resident self-admin level, 0-10 PRN rating before and after
+- **Med change acknowledgement**: new or changed orders must be read and acknowledged before the dose can be signed
+- **Long-acting injections** tracker with countdowns, site rotation and history
+- **Home passes**: suggested dose counts for the time away, meds sent and returned, witness for controlled meds, mismatch notes
+- **High-alert meds** (clozapine, lithium, MAT, insulin, blood thinners) with watch-out banners
+- **Psychiatrist report**: adherence, refusals, PRN before/after averages, injections, weight, incidents and staff notes for the visit
+- **Med errors** routed to the prescriber (R9-10-718): can't close until the prescriber was notified and their response is recorded
+- **Training gate**: BHTs and med techs need current medication-assistance training to sign doses; training matrix with expiry tracking
+- **Survey binder**: readiness checks and printable records for a state survey
 
 ## What it does (MVP)
 
@@ -49,7 +65,13 @@ npm run db:setup          # creates the SQLite database and loads demo data
 npm run dev               # open http://localhost:3000
 ```
 
-Demo logins (password `demo1234`): `admin`, `nina` (nurse), `marco` and `priya` (med techs), `val` (read only).
+Demo logins: password `demo1234`, or PIN `2580` on a registered tablet.
+
+- `admin` (administrator), `dana` (nurse), `jordan` (BHP)
+- `tasha`, `marcus`, `luis` (BHTs), `kim` (BHT whose med training expired, so she can't sign doses), `sam` (no PIN yet)
+- `marco`, `priya` (med techs at the assisted living home), `val` (read only)
+
+**Shared tablet setup:** sign in as `admin`, go to **Homes & devices**, and click **Register this device** for a home. After that the sign-in screen shows that home's staff and asks for a PIN.
 
 Reset the demo data at any time with `npm run db:seed`.
 

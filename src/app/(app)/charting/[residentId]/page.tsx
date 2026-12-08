@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
+import { requireResidentAccess } from "@/lib/homes";
 import { db } from "@/lib/db";
 import { can } from "@/lib/roles";
 import { getShiftCharting, isRequired } from "@/lib/charting";
@@ -12,6 +13,7 @@ import { fmtTime } from "@/lib/schedule";
 export default async function ChartResident({ params }: { params: Promise<{ residentId: string }> }) {
   const user = await requireUser();
   const { residentId } = await params;
+  await requireResidentAccess(user, residentId);
   const r = await db.resident.findUnique({ where: { id: residentId } });
   if (!r) notFound();
   const { label, items } = await getShiftCharting(residentId);
@@ -23,11 +25,11 @@ export default async function ChartResident({ params }: { params: Promise<{ resi
         <Avatar photo={r.photo} first={r.firstName} last={r.lastName} color={r.avatarColor} size={64} />
         <div>
           <h1 className="text-2xl font-bold">{residentName(r)}</h1>
-          <div className="text-sm text-slate-600">Room {r.room} · {label} shift charting</div>
+          <div className="text-sm text-slate-600">Room {r.room} · charting for {label.toLowerCase()}</div>
         </div>
         <Link href={`/residents/${r.id}/care-plan`} className="btn-secondary ml-auto">Full care plan</Link>
       </div>
-      {items.length === 0 ? <Empty>Nothing on the care plan for this shift.</Empty> : (
+      {items.length === 0 ? <Empty>Nothing on the care plan for this part of the day.</Empty> : (
         <div className="space-y-3">
           {items.map((it) => {
             const last = it.entries[0];

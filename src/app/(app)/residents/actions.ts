@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { assertUser } from "@/lib/auth";
+import { assertResidentAccess, getActiveHome, homesFor } from "@/lib/homes";
 import { audit } from "@/lib/audit";
 import { parseTimes } from "@/lib/schedule";
 import type { FormState } from "@/components/action-form";
@@ -28,9 +29,14 @@ const ResidentSchema = z.object({
   pharmacy: str(120).optional(),
   emergencyContact: str(300).optional(),
   dietNotes: str(500).optional(),
+  legalStatus: str(80).default("Voluntary"),
+  guardian: str(300).optional(),
+  psychiatrist: str(120).optional(),
+  selfAdminLevel: z.enum(["ASSIST", "INDEPENDENT"]).default("ASSIST"),
+  homeId: str(40).optional(),
 });
 
-const COLORS = ["#0f766e", "#7c3aed", "#b45309", "#be185d", "#1d4ed8", "#15803d", "#9333ea", "#c2410c"];
+const COLORS = ["#2f7358", "#b65d37", "#5b6fa8", "#8a5a9e", "#3f7f8c", "#a3772c", "#6b7d3a", "#9c4f5f"];
 
 function errMsg(e: unknown) {
   if (e instanceof z.ZodError) return e.issues[0]?.message ?? "Invalid input";
@@ -42,8 +48,12 @@ export async function saveResident(_: FormState, form: FormData): Promise<FormSt
   try {
     const user = await assertUser("manageResidents");
     const d = ResidentSchema.parse(Object.fromEntries(form));
-    const data = { ...d, preferredName: d.preferredName || null, dob: new Date(d.dob + "T12:00:00") };
+    const homes = await homesFor(user);
+    const homeId = d.homeId && homes.some((h) => h.id === d.homeId) ? d.homeId : (await getActiveHome(user))?.id;
+    if (!homeId) return { error: "Choose which home this resident lives in" };
+    const data = { ...d, homeId, guardian: d.guardian ?? "", psychiatrist: d.psychiatrist ?? "", preferredName: d.preferredName || null, dob: new Date(d.dob + "T12:00:00") };
     if (id) {
+      await assertResidentAccess(user, id);
       const before = await db.resident.findUniqueOrThrow({ where: { id } });
       await db.resident.update({ where: { id }, data });
       await audit(user.id, "RESIDENT_UPDATED", "Resident", id, { before, after: data });
@@ -63,6 +73,7 @@ export async function setResidentStatus(_: FormState, form: FormData): Promise<F
   try {
     const user = await assertUser("manageResidents");
     const id = String(form.get("id"));
+    await assertResidentAccess(user, id);
     const status = z.enum(["ACTIVE", "AWAY", "DISCHARGED"]).parse(form.get("status"));
     const reason = String(form.get("reason") ?? "").trim();
     if (status !== "ACTIVE" && !reason) return { error: "A reason is required" };
@@ -78,7 +89,7 @@ export async function setResidentStatus(_: FormState, form: FormData): Promise<F
       if (status === "DISCHARGED") {
         await tx.medOrder.updateMany({
           where: { residentId: id, status: { not: "DISCONTINUED" } },
-          data: { status: "DISCONTINUED", statusReason: "Resident discharged", endDate: new Date() },
+          data: { status: "DISCONTINUED", statusReason: "Resident discharged", endDate: new Date(), changedAt: new Date(), changeSummary: "Stopped: resident discharged" },
         });
       }
       await audit(user.id, `RESIDENT_${status}`, "Resident", id, { reason }, tx);
@@ -99,7 +110,10 @@ const OrderSchema = z
     route: str(30),
     doseText: str(60).min(1, "Dose is required"),
     doseUnits: z.coerce.number().nonnegative(),
-    type: z.enum(["SCHEDULED", "PRN"]),
+    type: z.enum(["SCHEDULED", "PRN", "INJECTION"]),
+    injectionDays: optNum,
+    psychotropic: z.preprocess((v) => v === "on", z.boolean()),
+    highAlert: str(20).optional(),
     times: str(200).optional(),
     frequencyText: str(120).min(1, "Frequency is required"),
     prnMinHours: optNum,
@@ -122,12 +136,14 @@ const OrderSchema = z
     if (o.type === "SCHEDULED" && parseTimes(o.times ?? "").length === 0)
       ctx.addIssue({ code: "custom", message: "Add at least one administration time (e.g. 08:00, 20:00)" });
     if (o.controlled && !o.schedule) ctx.addIssue({ code: "custom", message: "Choose the controlled substance schedule" });
+    if (o.type === "INJECTION" && !o.injectionDays) ctx.addIssue({ code: "custom", message: "Enter how many days between injections" });
   });
 
 export async function saveOrder(_: FormState, form: FormData): Promise<FormState> {
   const residentId = String(form.get("residentId"));
   try {
     const user = await assertUser("manageOrders");
+    await assertResidentAccess(user, residentId);
     const replaceId = String(form.get("replaceId") ?? "") || null;
     const raw = Object.fromEntries(form);
     const o = OrderSchema.parse(raw);
@@ -146,7 +162,12 @@ export async function saveOrder(_: FormState, form: FormData): Promise<FormState
       schedule: o.controlled ? o.schedule || null : null,
       startDate: new Date(o.startDate + "T00:00:00"),
       endDate: o.endDate ? new Date(o.endDate + "T23:59:59") : null,
+      injectionDays: o.type === "INJECTION" && o.injectionDays ? Math.round(o.injectionDays) : null,
+      highAlert: o.highAlert || null,
+      doseUnits: o.type === "INJECTION" ? 0 : o.doseUnits,
       createdById: user.id,
+      changedAt: new Date(),
+      changeSummary: `New order: ${o.drugName} ${o.strength}, ${o.doseText} ${o.frequencyText.toLowerCase()} (${o.prescriber})`,
     };
 
     await db.$transaction(async (tx) => {
@@ -157,7 +178,7 @@ export async function saveOrder(_: FormState, form: FormData): Promise<FormState
           where: { id: replaceId },
           data: { status: "DISCONTINUED", statusReason: "Order changed", endDate: new Date() },
         });
-        const created = await tx.medOrder.create({ data: { ...data, quantityOnHand: old.quantityOnHand, startDate: new Date() } });
+        const created = await tx.medOrder.create({ data: { ...data, quantityOnHand: old.quantityOnHand, startDate: new Date(), changeSummary: describeChange(old, data) } });
         await tx.inventoryEvent.create({
           data: { orderId: created.id, type: "ADJUSTED", quantity: old.quantityOnHand, balanceAfter: old.quantityOnHand, userId: user.id, note: "Stock carried over from previous order" },
         });
@@ -186,10 +207,12 @@ export async function setOrderStatus(_: FormState, form: FormData): Promise<Form
     const reason = String(form.get("reason") ?? "").trim();
     if (status !== "ACTIVE" && !reason) return { error: "A reason is required" };
     const order = await db.medOrder.findUniqueOrThrow({ where: { id } });
+    await assertResidentAccess(user, order.residentId);
     if (order.status === "DISCONTINUED") return { error: "Discontinued orders can't be changed. Write a new order." };
+    const summary = status === "ON_HOLD" ? `On hold: ${reason}` : status === "DISCONTINUED" ? `Stopped: ${reason}` : "Hold lifted, give as ordered again";
     await db.medOrder.update({
       where: { id },
-      data: { status, statusReason: reason || null, endDate: status === "DISCONTINUED" ? new Date() : order.endDate },
+      data: { status, statusReason: reason || null, endDate: status === "DISCONTINUED" ? new Date() : order.endDate, changedAt: new Date(), changeSummary: summary },
     });
     await audit(user.id, `ORDER_${status}`, "MedOrder", id, { reason, from: order.status });
     revalidatePath("/", "layout");
@@ -202,6 +225,7 @@ export async function setOrderStatus(_: FormState, form: FormData): Promise<Form
 export async function setResidentPhoto(id: string, dataUrl: string | null): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
     const user = await assertUser("manageResidents");
+    await assertResidentAccess(user, id);
     if (dataUrl && (!dataUrl.startsWith("data:image/jpeg;base64,") || dataUrl.length > 200_000))
       return { ok: false, error: "That image couldn't be used. Try a different photo." };
     await db.resident.update({ where: { id }, data: { photo: dataUrl } });
@@ -220,6 +244,7 @@ export async function recordVitals(_: FormState, form: FormData): Promise<FormSt
   try {
     const user = await assertUser("administer");
     const residentId = String(form.get("residentId"));
+    await assertResidentAccess(user, residentId);
     const v = z
       .object({ bpSys: int, bpDia: int, pulse: int, temp: dec, resp: int, spo2: int, bg: int, pain: int, weight: dec, note: z.string().trim().max(500).optional() })
       .parse(Object.fromEntries(form));
@@ -234,4 +259,14 @@ export async function recordVitals(_: FormState, form: FormData): Promise<FormSt
   } catch (e) {
     return { error: errMsg(e) };
   }
+}
+
+
+
+function describeChange(a: Record<string, unknown>, b: Record<string, unknown>) {
+  const fields: [string, string][] = [["strength", "strength"], ["doseText", "dose"], ["times", "times"], ["frequencyText", "how often"], ["route", "route"], ["instructions", "instructions"], ["holdSbpBelow", "BP hold"], ["holdPulseBelow", "pulse hold"], ["holdBgBelow", "sugar hold"], ["prnMaxPerDay", "max per day"], ["prnMinHours", "hours apart"]];
+  const diffs = fields.filter(([k]) => String(a[k] ?? "") !== String(b[k] ?? "")).map(([k, label]) => `${label} ${a[k] || "none"} → ${b[k] || "none"}`);
+  const who = b.prescriber ? ` (${b.prescriber})` : "";
+  if (String(a.drugName) !== String(b.drugName)) return `Replaced ${a.drugName} with ${b.drugName} ${b.strength}${who}`;
+  return diffs.length ? `Changed: ${diffs.slice(0, 3).join("; ")}${who}` : `Order rewritten, no dose or time change${who}`;
 }

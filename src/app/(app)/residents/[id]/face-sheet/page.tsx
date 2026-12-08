@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
+import { requireResidentAccess } from "@/lib/homes";
 import { db } from "@/lib/db";
 import { PrintButton } from "@/components/print-button";
 import { PrintHeader } from "@/components/print-header";
@@ -9,8 +10,9 @@ import { fmtDate } from "@/lib/schedule";
 
 /** Face sheet: the one-page summary that goes with a resident to the hospital or a new provider. */
 export default async function FaceSheet({ params }: { params: Promise<{ id: string }> }) {
-  await requireUser();
+  const user = await requireUser();
   const { id } = await params;
+  await requireResidentAccess(user, id);
   const r = await db.resident.findUnique({ where: { id } });
   if (!r) notFound();
   const activeMeds = await db.medOrder.count({ where: { residentId: id, status: "ACTIVE" } });

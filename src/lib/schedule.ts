@@ -28,9 +28,10 @@ export const MAR_CODES: Record<string, string> = {
 };
 
 export const SHIFTS = [
-  { key: "day", label: "Day", start: 7, end: 15 },
-  { key: "evening", label: "Evening", start: 15, end: 23 },
-  { key: "night", label: "Night", start: 23, end: 7 },
+  // Parts of the day for routine care tasks. Not staff shifts: anyone can chart any time.
+  { key: "day", label: "Morning (7a–3p)", start: 7, end: 15 },
+  { key: "evening", label: "Evening (3p–11p)", start: 15, end: 23 },
+  { key: "night", label: "Overnight (11p–7a)", start: 23, end: 7 },
 ] as const;
 
 export function currentShift(now = new Date()) {
@@ -195,4 +196,11 @@ export function currentShiftWindow(now = new Date()) {
   let day = startOfDay(now);
   if (shift.key === "night" && now.getHours() < shift.end) day = addDays(day, -1);
   return { shift: shift.key as string, label: shift.label, shiftDate: day };
+}
+
+/** Scheduled dose times that fall inside a window (home passes: what to send, what to mark Away). */
+export function dosesBetween(order: OrderLike, from: Date, to: Date) {
+  const out: Date[] = [];
+  for (let d = startOfDay(from); d <= to; d = addDays(d, 1)) for (const s of slotsForDay(order, d)) if (s >= from && s < to) out.push(s);
+  return out;
 }

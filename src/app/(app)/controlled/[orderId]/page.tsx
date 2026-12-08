@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
+import { requireResidentAccess } from "@/lib/homes";
 import { db } from "@/lib/db";
 import { can } from "@/lib/roles";
 import { PageHeader, Tag, residentName } from "@/components/ui";
@@ -12,6 +13,7 @@ import { fmtDateTime } from "@/lib/schedule";
 export default async function CountSheet({ params }: { params: Promise<{ orderId: string }> }) {
   const user = await requireUser();
   const o = await db.medOrder.findUnique({ where: { id: (await params).orderId }, include: { resident: true } });
+  if (o) await requireResidentAccess(user, o.residentId);
   if (!o) notFound();
   const events = await db.inventoryEvent.findMany({ where: { orderId: o.id }, include: { user: true, witness: true }, orderBy: { createdAt: "desc" } });
   const canEdit = can(user.role, "inventory");

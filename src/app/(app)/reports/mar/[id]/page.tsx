@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
+import { requireResidentAccess } from "@/lib/homes";
 import { db } from "@/lib/db";
 import { residentName } from "@/components/ui";
 import { PrintButton } from "@/components/print-button";
@@ -8,8 +9,9 @@ import { MAR_CODES, PASS_WINDOW_MIN, atTime, hhmmLabel, parseTimes } from "@/lib
 
 /** Classic paper-style monthly MAR: one row per order and time, one column per day. */
 export default async function MarPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ month?: string; tar?: string }> }) {
-  await requireUser();
+  const user = await requireUser();
   const { id } = await params;
+  await requireResidentAccess(user, id);
   const { month: m, tar } = await searchParams;
   const category = tar ? "TREATMENT" : "MED";
   const now = new Date();
