@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { can } from "@/lib/roles";
 import {
   LayoutDashboard, Syringe, Luggage, ClipboardCheck, MessageSquareText, TriangleAlert, ShieldCheck, Package, FileText, FolderCheck,
-  GraduationCap, UserCog, House, ScrollText, UserRound, Printer, Users, ChevronRight,
+  GraduationCap, UserCog, House, ScrollText, UserRound, Printer, Users, ChevronRight, Archive,
 } from "lucide-react";
 
 type Item = { href: string; label: string; hint: string; icon: React.ComponentType<{ size?: number; className?: string }> };
@@ -38,6 +38,7 @@ export default async function More() {
   const admin: Item[] = [];
   if (can(user.role, "manageTraining")) admin.push({ href: "/admin/training", label: "Training", hint: "Who can pass meds", icon: GraduationCap });
   if (can(user.role, "manageUsers")) admin.push({ href: "/admin/users", label: "Staff", hint: "Accounts, roles, PINs", icon: UserCog }, { href: "/admin/homes", label: "Houses and tablets", hint: "Register a tablet to a house", icon: House });
+  if (can(user.role, "manageResidents")) admin.push({ href: "/admin/retention", label: "Record keeping", hint: "How long to keep discharged residents' records", icon: Archive });
   if (can(user.role, "viewAudit")) admin.push({ href: "/admin/audit", label: "Audit trail", hint: "Every view and change, by whom", icon: ScrollText });
   if (admin.length) groups.push({ title: "Admin", items: admin });
   groups.push({ title: "You", items: [{ href: "/account", label: "Your account", hint: "PIN, password, two-step sign-in", icon: UserRound }] });
