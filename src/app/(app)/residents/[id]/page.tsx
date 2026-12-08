@@ -44,6 +44,8 @@ export default async function ResidentPage({ params }: { params: Promise<{ id: s
         </div>
         <div className="no-print flex flex-wrap gap-2">
           {r.status !== "DISCHARGED" && <Link href={`/pass/${r.id}`} className="btn-primary">Pass meds</Link>}
+          <Link href={`/residents/${r.id}/med-list`} className="btn-secondary">Print med list</Link>
+          <Link href={`/residents/${r.id}/face-sheet`} className="btn-secondary">Face sheet</Link>
           <Link href={`/reports/mar/${r.id}?month=${month}`} className="btn-secondary">Monthly MAR</Link>
           <Link href={`/reports/mar/${r.id}?month=${month}&tar=1`} className="btn-secondary">TAR</Link>
           <Link href={`/residents/${r.id}/vitals`} className="btn-secondary">Vitals</Link>

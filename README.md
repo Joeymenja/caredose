@@ -16,6 +16,7 @@ An original eMAR (electronic medication administration record) for assisted livi
 - **Orders**: scheduled or PRN, times, indication, instructions, prescriber, start/stop dates, hold/resume/discontinue. Changing an order discontinues the old one and starts a new one, so the MAR shows both.
 - **Controlled substances**: running count sheet per med, waste/return/correction with a **witness who signs in with their own password**, blind end-of-shift count with discrepancy alerts.
 - **Refills & stock**: stock goes down with every dose; low-stock alerts, refill requested, receive deliveries.
+- **Printouts**: one-page current medication list (for ER and doctor visits, with "last given" times) and a resident face sheet
 - **Reports**: missed doses, refusals/holds/late doses, PRN use and effectiveness, and a **printable monthly MAR** grid per resident.
 - **Shift notes** for hand-off, flagged Important when needed.
 - **Roles**: Administrator, Nurse, Med tech, Read only. Checked on the server in every action.
