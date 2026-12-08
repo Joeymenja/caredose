@@ -25,6 +25,9 @@ model User {
   failedLogins Int       @default(0)
   lockedUntil  DateTime?
   lastLoginAt  DateTime?
+  prevLoginAt  DateTime? // the sign-in before this one: drives "since you were last here"
+  totpSecret   String? // MFA for password sign-in (office computers)
+  totpEnabled  Boolean   @default(false)
 
   homes           UserHome[]
   trainings       TrainingRecord[] @relation("TrainingOf")
@@ -65,6 +68,7 @@ model Home {
 
   residents Resident[]
   staff     UserHome[]
+  counts    ShiftCount[]
 }
 
 model UserHome {
@@ -157,6 +161,7 @@ model Resident {
   pharmacy         String    @default("")
   emergencyContact String    @default("")
   dietNotes        String    @default("")
+  passNotes        String    @default("") // how they like to take meds, shown at med pass
   status           String    @default("ACTIVE") // ACTIVE | AWAY | DISCHARGED
   awayReason       String?
   admittedAt       DateTime  @default(now())
@@ -179,6 +184,9 @@ model MedOrder {
   residentId      String
   resident        Resident  @relation(fields: [residentId], references: [id])
   drugName        String
+  rxcui           String? // RxNorm concept id, when picked from the drug lookup
+  ndc             String? // package barcode (NDC) on the pharmacy card, for scan-to-verify
+  appearance      String    @default("") // what the pill looks like, e.g. "white oval, M 30"
   strength        String
   category        String    @default("MED") // MED | TREATMENT (TAR: wound care, creams, drops, oxygen...)
   form            String // tablet, capsule, liquid, patch, inhaler, drops, cream, injection
@@ -256,6 +264,9 @@ model Administration {
   voidedById     String?
   voidedBy       User?     @relation("VoidedBy", fields: [voidedById], references: [id])
   voidReason     String?
+  reofferAt      DateTime? // refused/asleep/away: when to offer it again
+  reofferClosedAt DateTime? // set when the re-offer was recorded or dismissed
+  offline        Boolean   @default(false) // documented on a tablet without internet, synced later
 
   @@index([orderId, scheduledFor])
   @@index([residentId, recordedAt])
@@ -281,6 +292,8 @@ model InventoryEvent {
 
 model ShiftCount {
   id            String           @id @default(cuid())
+  homeId        String? // the house whose med keys changed hands
+  home          Home?            @relation(fields: [homeId], references: [id])
   outgoingId    String
   outgoing      User             @relation("CountOutgoing", fields: [outgoingId], references: [id])
   incomingId    String

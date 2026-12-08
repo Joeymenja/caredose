@@ -31,9 +31,11 @@ export async function getPassBoard(homeId: string | null | undefined, now = new 
     orderBy: [{ wing: "asc" }, { room: "asc" }],
     include: {
       orders: { where: LIVE_ORDER },
-      administrations: { where: { voidedAt: null, scheduledFor: { gte: dayStart, lt: dayEnd } } },
+      administrations: { where: { voidedAt: null, scheduledFor: { gte: dayStart, lt: dayEnd } }, orderBy: { recordedAt: "desc" } },
     },
   });
+
+  const reoffers = await openReoffers(home);
 
   const followUps = await db.administration.findMany({
     where: { voidedAt: null, status: "GIVEN", order: { type: "PRN" }, followUpDueAt: { not: null, lte: now }, followUpAt: null, resident: { status: { not: "DISCHARGED" }, homeId: home } },
@@ -66,8 +68,10 @@ export async function getPassBoard(homeId: string | null | undefined, now = new 
   return {
     rows,
     followUps,
+    reoffers,
     injections,
     totals: {
+      reoffers: reoffers.filter((r) => r.reofferAt! <= now).length,
       due: rows.reduce((n, r) => n + r.due, 0),
       late: rows.reduce((n, r) => n + r.late, 0),
       given: rows.reduce((n, r) => n + r.done, 0),
@@ -153,4 +157,13 @@ export async function pendingAcks(userId: string, homeId: string | null | undefi
     orderBy: { changedAt: "desc" },
   });
   return orders.filter((o) => !o.acks[0] || o.acks[0].ackAt < o.changedAt);
+}
+
+/** Doses that weren't taken where staff asked to offer them again, and when. */
+export async function openReoffers(homeId: string) {
+  return db.administration.findMany({
+    where: { voidedAt: null, reofferAt: { not: null }, reofferClosedAt: null, resident: { homeId, status: { not: "DISCHARGED" } } },
+    include: { order: true, resident: true, user: true },
+    orderBy: { reofferAt: "asc" },
+  });
 }

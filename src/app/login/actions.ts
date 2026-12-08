@@ -18,7 +18,7 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
   }
   await createSession(res.user.id);
   await audit(res.user.id, "LOGIN", "User", res.user.id, { method: "password" });
-  redirect(res.user.pinHash ? "/" : "/account?setpin=1");
+  redirect(res.user.pinHash ? "/houses" : "/account?setpin=1");
 }
 
 /** Tap-your-name + PIN sign-in on a home's shared device. */
@@ -36,7 +36,7 @@ export async function pinLogin(userId: string, pin: string): Promise<{ error?: s
   await createSession(res.user.id);
   await setActiveHomeCookie(deviceHome);
   await audit(res.user.id, "LOGIN", "User", res.user.id, { method: "pin", homeId: deviceHome });
-  redirect("/");
+  redirect("/houses");
 }
 
 export async function logout() {

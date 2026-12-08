@@ -1,98 +1,117 @@
 @import "tailwindcss";
 
 /*
- * CareDose design system: "the paper MAR, reimagined".
- * Warm paper surfaces, ink-toned text, an evergreen signature color and a clay accent.
- * Tailwind's slate scale is remapped to warm ink tones so every screen inherits the palette.
+ * CareDose design system, built on Google's Material Design 3 (open source, Apache 2.0).
+ * Color roles come from one seed (#3B6A55, a calm evergreen) with warm neutral surfaces.
+ * The old token names (slate, brand, clay, paper) are kept and mapped to M3 roles so every
+ * screen inherits the system:
+ *   slate  = neutral / neutral-variant tones (surfaces, outlines, text)
+ *   brand  = primary tones
+ *   clay   = tertiary "attention" tones (changes, things to read)
+ *   rose   = error tones (Tailwind default, close to M3 error)
  */
 @theme {
-  --font-sans: "Nunito Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-display: "Fraunces Variable", ui-serif, Georgia, serif;
-  --font-hand: "Caveat", "Segoe Print", "Bradley Hand", cursive;
+  --font-sans: "Roboto Flex Variable", Roboto, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Roboto Flex Variable", Roboto, ui-sans-serif, system-ui, sans-serif;
+  --font-hand: "Roboto Flex Variable", Roboto, ui-sans-serif, system-ui, sans-serif;
 
-  --color-slate-50: #fbf8f3;
-  --color-slate-100: #f4efe6;
-  --color-slate-200: #e9e1d3;
-  --color-slate-300: #d8ccb8;
-  --color-slate-400: #ab9f8b;
-  --color-slate-500: #7e7363;
-  --color-slate-600: #5f5648;
-  --color-slate-700: #473f35;
-  --color-slate-800: #302a23;
-  --color-slate-900: #201c17;
+  --color-slate-50: #fcf8f3;   /* surface */
+  --color-slate-100: #f6f2ec;  /* surface container low */
+  --color-slate-200: #eae6e0;  /* surface container high */
+  --color-slate-300: #cfc6bb;  /* outline variant */
+  --color-slate-400: #a39c93;
+  --color-slate-500: #7d766e;  /* outline */
+  --color-slate-600: #5f584f;
+  --color-slate-700: #4c463f;  /* on surface variant */
+  --color-slate-800: #322f2b;  /* inverse surface */
+  --color-slate-900: #1d1b18;  /* on surface */
 
-  --color-paper: #fffdf8;
+  --color-paper: #ffffff;      /* surface container lowest */
 
-  --color-brand-50: #eef6f1;
-  --color-brand-100: #d5eadf;
-  --color-brand-200: #acd4c0;
-  --color-brand-300: #7fbb9f;
-  --color-brand-500: #3d8b6c;
-  --color-brand-600: #2f7358;
-  --color-brand-700: #255c47;
-  --color-brand-800: #1c4636;
-  --color-brand-900: #14342a;
+  --color-brand-50: #eef7f1;
+  --color-brand-100: #cfe9d9;  /* secondary container */
+  --color-brand-200: #bdedd5;  /* primary container */
+  --color-brand-300: #8fc9ae;
+  --color-brand-500: #4e8670;
+  --color-brand-600: #3b6a55;  /* primary */
+  --color-brand-700: #2c5543;
+  --color-brand-800: #1e4032;
+  --color-brand-900: #0f3b28;  /* on primary container */
 
-  --color-clay-50: #fcf2eb;
-  --color-clay-100: #f7dfcf;
-  --color-clay-200: #efc0a3;
-  --color-clay-500: #d0744b;
-  --color-clay-600: #b65d37;
-  --color-clay-700: #92482a;
+  --color-clay-50: #fff4e5;
+  --color-clay-100: #ffddb3;   /* tertiary container */
+  --color-clay-200: #f5c48a;
+  --color-clay-500: #a06d1f;
+  --color-clay-600: #7e5700;   /* tertiary */
+  --color-clay-700: #5e4100;
 
-  --shadow-soft: 0 1px 2px rgb(60 45 25 / 0.05), 0 4px 14px -4px rgb(60 45 25 / 0.08);
-  --shadow-lift: 0 2px 4px rgb(60 45 25 / 0.06), 0 12px 28px -8px rgb(60 45 25 / 0.16);
+  --radius-m3-sm: 8px;
+  --radius-m3-md: 12px;
+  --radius-m3-lg: 16px;
+  --radius-m3-xl: 28px;
 
-  --animate-ink: ink 420ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
-  --animate-rise: rise 360ms ease-out both;
+  /* M3 elevation levels 1 and 2 */
+  --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.08), 0 1px 3px 1px rgb(0 0 0 / 0.04);
+  --shadow-lift: 0 1px 2px rgb(0 0 0 / 0.1), 0 2px 6px 2px rgb(0 0 0 / 0.06);
+
+  --animate-ink: fadein 200ms ease-out both;
+  --animate-rise: rise 250ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
-@keyframes ink {
-  0% { opacity: 0; transform: scale(0.6) rotate(-8deg); }
-  100% { opacity: 1; transform: scale(1) rotate(-3deg); }
-}
+@keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
 @keyframes rise {
-  0% { opacity: 0; transform: translateY(6px); }
+  0% { opacity: 0; transform: translateY(4px); }
   100% { opacity: 1; transform: translateY(0); }
 }
 
 body {
   @apply bg-slate-50 text-slate-900;
-  background-image: radial-gradient(rgb(120 100 70 / 0.05) 1px, transparent 1px);
-  background-size: 18px 18px;
-  font-feature-settings: "ss01";
+  font-optical-sizing: auto;
 }
 
-h1, h2, h3 { font-family: var(--font-display); font-optical-sizing: auto; letter-spacing: -0.01em; }
+h1, h2, h3 { font-family: var(--font-display); font-weight: 500; letter-spacing: 0; }
 
-::selection { background: var(--color-brand-100); }
+::selection { background: var(--color-brand-200); }
 
-:focus-visible { outline: 3px solid var(--color-brand-300); outline-offset: 2px; border-radius: 6px; }
+:focus-visible { outline: 3px solid var(--color-brand-600); outline-offset: 2px; border-radius: 6px; }
 
+/* Buttons: M3 filled, tonal, outlined and text buttons. Full-round, 48px touch height on tablets. */
 @utility btn {
-  @apply inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-bold transition duration-150 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-6 py-2.5 text-sm font-semibold tracking-[0.01em] transition duration-150 disabled:cursor-not-allowed disabled:opacity-40;
 }
-@utility btn-primary { @apply btn bg-brand-600 text-white shadow-soft hover:bg-brand-700; }
-@utility btn-secondary { @apply btn border border-slate-300 bg-paper text-slate-800 hover:border-slate-400 hover:bg-white; }
-@utility btn-danger { @apply btn bg-rose-600 text-white hover:bg-rose-700; }
-@utility btn-sm { @apply px-3.5 py-1.5 text-xs; }
+@utility btn-primary { @apply btn bg-brand-600 text-white hover:bg-brand-700 hover:shadow-soft; }
+@utility btn-tonal { @apply btn bg-brand-100 text-brand-900 hover:bg-brand-200; }
+@utility btn-secondary { @apply btn border border-slate-500 bg-transparent text-brand-700 hover:bg-brand-600/[0.08]; }
+@utility btn-text { @apply btn px-3 text-brand-700 hover:bg-brand-600/[0.08]; }
+@utility btn-danger { @apply btn bg-rose-700 text-white hover:bg-rose-800; }
+@utility btn-sm { @apply min-h-9 px-4 py-1.5 text-xs; }
+
+/* M3 outlined text field */
 @utility input {
-  @apply w-full rounded-xl border border-slate-300 bg-paper px-3.5 py-2.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:bg-white focus:ring-4 focus:ring-brand-100;
+  @apply w-full min-h-11 rounded-m3-sm border border-slate-500 bg-transparent px-3.5 py-2.5 text-[15px] text-slate-900 outline-none transition placeholder:text-slate-500 focus:border-2 focus:border-brand-600 focus:px-[13px];
 }
-@utility label { @apply mb-1.5 block text-xs font-bold tracking-wide text-slate-600; }
-@utility card { @apply rounded-2xl border border-slate-200/80 bg-paper shadow-soft; }
-@utility th { @apply px-3 py-2.5 text-left text-[11px] font-extrabold uppercase tracking-wider text-slate-500; }
+@utility label { @apply mb-1.5 block text-xs font-semibold tracking-wide text-slate-700; }
+/* M3 outlined card */
+@utility card { @apply rounded-m3-lg border border-slate-300/70 bg-paper; }
+/* M3 filled card */
+@utility card-filled { @apply rounded-m3-lg bg-slate-100; }
+@utility th { @apply px-3 py-2.5 text-left text-xs font-semibold tracking-wide text-slate-700; }
 @utility td { @apply px-3 py-2.5 align-top text-sm; }
 @utility font-hand { font-family: var(--font-hand); }
+/* Who signed: a small initials chip */
 @utility initials {
-  font-family: var(--font-hand);
-  @apply inline-block -rotate-3 text-lg leading-none font-bold text-brand-800;
+  @apply inline-flex items-center rounded-md bg-brand-100 px-1.5 py-0.5 text-xs leading-none font-bold text-brand-900;
 }
-@utility eyebrow { @apply text-[11px] font-extrabold uppercase tracking-[0.12em] text-slate-500; }
+@utility eyebrow { @apply text-xs font-semibold tracking-wide text-slate-700; }
+/* M3 filter / assist chip */
+@utility chip {
+  @apply inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-m3-sm border border-slate-500 bg-transparent px-4 text-sm font-semibold text-slate-900 transition hover:bg-slate-900/[0.06];
+}
+@utility chip-on { @apply chip border-brand-100 bg-brand-100 text-brand-900 hover:bg-brand-200; }
 
 @media print {
   .no-print { display: none !important; }
   body { background: white; }
-  .card { box-shadow: none; }
+  .card { border-color: #ccc; }
   @page { size: landscape; margin: 0.4in; }
 }

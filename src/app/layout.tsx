@@ -1,16 +1,15 @@
 import type { Metadata, Viewport } from "next";
-import "@fontsource-variable/nunito";
-import "@fontsource-variable/fraunces";
-import "@fontsource/caveat/600.css";
-import "@fontsource/caveat/700.css";
+import "@fontsource-variable/roboto-flex";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "CareDose",
   description: "Medication records for behavioral health and group homes",
+  manifest: "/manifest.webmanifest",
+  icons: { icon: "/icon.svg" },
 };
 
-export const viewport: Viewport = { themeColor: "#2f7358" };
+export const viewport: Viewport = { themeColor: "#3b6a55" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

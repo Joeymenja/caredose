@@ -1,11 +1,12 @@
-/** CareDose mark: a folded paper record with a hand-drawn check, the moment a dose is signed. */
-export function Mark({ size = 30 }: { size?: number }) {
+/** CareDose mark: a rounded tile holding a capsule, in the Material 3 primary colors. */
+export function Mark({ size = 32 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 40 40" aria-hidden>
-      <path d="M8 4h17l9 9v19a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4z" fill="#2f7358" />
-      <path d="M25 4v6a3 3 0 0 0 3 3h6z" fill="#7fbb9f" />
-      <path d="M11.5 21.5c2 1.6 3.6 3.4 5 5.6 3-6.2 7-10.6 12-13.6" fill="none" stroke="#fffdf8" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="31" cy="31" r="3.2" fill="#d0744b" />
+      <rect width="40" height="40" rx="12" fill="#3b6a55" />
+      <g transform="rotate(-35 20 20)">
+        <rect x="9" y="14.5" width="22" height="11" rx="5.5" fill="#bdedd5" />
+        <path d="M20 14.5h5.5a5.5 5.5 0 0 1 0 11H20z" fill="#ffffff" />
+      </g>
     </svg>
   );
 }
@@ -13,10 +14,8 @@ export function Mark({ size = 30 }: { size?: number }) {
 export function Logo({ large = false }: { large?: boolean }) {
   return (
     <div className="flex items-center gap-2.5">
-      <Mark size={large ? 44 : 30} />
-      <span className={`font-display font-semibold tracking-tight text-slate-900 ${large ? "text-3xl" : "text-xl"}`} style={{ fontFamily: "var(--font-display)" }}>
-        Care<span className="italic text-brand-600">Dose</span>
-      </span>
+      <Mark size={large ? 44 : 32} />
+      <span className={`font-medium tracking-tight text-slate-900 ${large ? "text-3xl" : "text-xl"}`}>CareDose</span>
     </div>
   );
 }

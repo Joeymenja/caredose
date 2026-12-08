@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { MedOrder } from "@prisma/client";
+import { DrugNameInput } from "./drug-name-input";
 
 const FORMS = ["tablet", "dressing", "stockings", "oxygen", "capsule", "liquid", "patch", "inhaler", "drops", "cream", "injection", "suppository", "powder"];
 const ROUTES = ["PO", "SL", "topical", "inhaled", "ophthalmic", "otic", "nasal", "SubQ", "IM", "transdermal", "rectal", "G-tube"];
@@ -30,7 +31,7 @@ export function OrderFields({ residentId, o, replace }: { residentId: string; o?
       <fieldset className="grid gap-4 sm:grid-cols-3">
         <legend className="mb-2 text-sm font-bold">Medication or treatment</legend>
         <Sel label="Record on" name="category" options={["MED", "TREATMENT"]} labels={{ MED: "MAR (medication)", TREATMENT: "TAR (treatment)" }} d={o?.category ?? "MED"} />
-        <I label="Drug / treatment name" name="drugName" d={o?.drugName} required wide />
+        <div className="sm:col-span-2"><DrugNameInput defaultName={o?.drugName} defaultRxcui={o?.rxcui} /></div>
         <I label="Strength" name="strength" d={o?.strength} required placeholder="e.g. 10 mg" />
         <Sel label="Form" name="form" options={FORMS} d={o?.form ?? "tablet"} />
         <Sel label="Route" name="route" options={ROUTES} d={o?.route ?? "PO"} />
@@ -39,6 +40,8 @@ export function OrderFields({ residentId, o, replace }: { residentId: string; o?
         <I label="Indication (what it's for)" name="indication" d={o?.indication} required />
         <I label="Prescriber" name="prescriber" d={o?.prescriber} required />
         <I label="Special instructions" name="instructions" d={o?.instructions} wide3 placeholder="e.g. Give with food. Crush OK." />
+        <I label="What it looks like" name="appearance" d={o?.appearance} placeholder="e.g. white oval, M 30" />
+        <I label="Card barcode (NDC)" name="ndc" d={o?.ndc ?? ""} placeholder="Scan or type the NDC" />
       </fieldset>
 
       <fieldset className="space-y-4">

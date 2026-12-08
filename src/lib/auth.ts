@@ -101,7 +101,7 @@ async function verify(user: User | null, secretOk: (u: User) => Promise<boolean>
     return { ok: false, error: `Too many wrong tries. Locked for ${mins} more minute${mins === 1 ? "" : "s"}, or ask an admin to unlock.` };
   }
   if (await secretOk(user)) {
-    const u = await db.user.update({ where: { id: user.id }, data: { failedLogins: 0, lockedUntil: null, lastLoginAt: new Date() } });
+    const u = await db.user.update({ where: { id: user.id }, data: { failedLogins: 0, lockedUntil: null, lastLoginAt: new Date(), prevLoginAt: user.lastLoginAt } });
     return { ok: true, user: u };
   }
   const failed = user.failedLogins + 1;
