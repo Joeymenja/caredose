@@ -2,6 +2,8 @@ import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getActiveHome } from "@/lib/homes";
 import { getCatchUp } from "@/lib/catchup";
+import { signInProblems } from "@/lib/security-alerts";
+import { can } from "@/lib/roles";
 import { AckButton } from "@/components/record-dose";
 import { residentName } from "@/components/ui";
 import { fmtDateTime, fmtTime } from "@/lib/schedule";
@@ -16,6 +18,7 @@ export default async function CatchUp() {
   const home = await getActiveHome(user);
   if (!home) return null;
   const c = await getCatchUp(user, home.id);
+  const sec = can(user.role, "viewAudit") ? await signInProblems() : null;
   const nothing = !c.acks.length && !c.missed.length && !c.prns.length && !c.notTaken.length && !c.passes.length && !c.notes.length && !c.incidents.length;
   const hour = new Date().getHours();
   const hello = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
@@ -62,6 +65,14 @@ export default async function CatchUp() {
           </Card>
         )}
 
+        {sec && (sec.locked.length > 0 || sec.failed >= 5) && (
+          <Card tone="error" icon={<TriangleAlert size={18} />} title="Sign-in problems" wide>
+            <p className="text-sm text-slate-800">
+              {sec.failed} failed sign-in{sec.failed === 1 ? "" : "s"} in the last 24 hours.
+              {sec.locked.length > 0 && <> Locked right now: {sec.locked.map((u) => u.name).join(", ")}.</>} If nobody expected this, check the <Link href="/admin/audit" className="font-medium underline">audit trail</Link>.
+            </p>
+          </Card>
+        )}
         <Card icon={<KeyRound size={18} />} title={c.keys ? `The med keys are with ${c.keys.user.id === user.id ? "you" : c.keys.user.name}` : "No key count yet"}>
           <p className="text-sm text-slate-700">
             {c.keys ? <>Counted {fmtDateTime(c.keys.at)}, handed over by {c.keys.from.name}{c.keys.discrepancies ? <b className="text-rose-800"> with {c.keys.discrepancies} count off</b> : ", everything matched"}.</> : "Count the controlled meds together when the keys change hands."}

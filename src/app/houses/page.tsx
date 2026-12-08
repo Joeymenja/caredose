@@ -3,6 +3,7 @@ import { homesFor, getActiveHome, HOME_TYPES } from "@/lib/homes";
 import { getPassBoard } from "@/lib/queries";
 import { lockAndSwitch } from "@/app/login/actions";
 import { Logo } from "@/components/logo";
+import { can } from "@/lib/roles";
 import { HousePickButton } from "./pick-button";
 
 /** Right after sign-in: "Which house are you in?" Residents belong to a house from intake. */
@@ -23,7 +24,13 @@ export default async function Houses() {
           <p className="text-slate-700">You only see houses you&apos;re assigned to. Residents belong to a house from intake.</p>
         </div>
       </div>
-      {homes.length === 0 && <div className="rounded-m3-lg bg-clay-50 p-5 text-clay-700">You aren&apos;t assigned to a house yet. Ask an administrator to add you to one.</div>}
+      {homes.length === 0 && (can(user.role, "manageUsers") ? (
+        <div className="rounded-m3-lg bg-brand-50 p-5 text-brand-900">
+          <div className="text-lg">Welcome to CareDose. Start by adding your first house.</div>
+          <p className="mt-1 text-sm">Then add your staff, register each house&apos;s tablet, and admit residents.</p>
+          <a href="/admin/homes" className="btn-primary mt-3">Add a house</a>
+        </div>
+      ) : <div className="rounded-m3-lg bg-clay-50 p-5 text-clay-700">You aren&apos;t assigned to a house yet. Ask an administrator to add you to one.</div>)}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {homes.map((h, i) => {
           const b = boards[i];

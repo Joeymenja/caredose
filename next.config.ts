@@ -3,6 +3,8 @@ import type { NextConfig } from "next";
 // Cache Components is off on purpose: every screen in an eMAR shows live,
 // per-user data, so all routes render dynamically on each request.
 const nextConfig: NextConfig = {
+  // Self-contained server bundle for the Docker image (see Dockerfile).
+  output: "standalone",
   // Lets the app run inside GitHub Codespaces, which serves it from *.app.github.dev.
   allowedDevOrigins: ["*.app.github.dev"],
   experimental: {
