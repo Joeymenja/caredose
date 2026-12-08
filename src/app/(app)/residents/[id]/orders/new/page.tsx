@@ -19,12 +19,15 @@ export default async function NewOrder({ params, searchParams }: { params: Promi
   return (
     <>
       <PageHeader title={sp.admission ? `Enter ${r.preferredName || r.firstName}'s meds` : "Add a med"} subtitle={`${residentName(r)} · Allergies: ${r.allergies}`} />
-      {sp.admission && !sp.added && <div className="mb-4 rounded-m3-md bg-brand-50 p-4 text-sm text-brand-900">Resident added. Now enter each med from their admission med list or pharmacy labels. Use <b>Save and add another</b> until you&apos;re through the list.</div>}
+      {sp.admission && !sp.added && <div className="mb-4 rounded-m3-md bg-brand-50 p-4 text-sm text-brand-900">Resident added. Now enter each med from their admission med list or pharmacy labels. Leave <b>Add another med after this one</b> ticked until you&apos;re through the list.</div>}
       {sp.added && <div className="mb-4 rounded-m3-md bg-brand-50 p-4 text-sm text-brand-900">Saved. On file now: {r.orders.map((o) => `${o.drugName} ${o.strength}`).join(", ")}. Add the next one, or go back when you&apos;re done.</div>}
       <div className="card p-6">
-        <ActionForm action={saveOrder} submitLabel="Save">
-          <OrderFields residentId={r.id} defaultSource={sp.admission ? "ADMISSION" : undefined} />
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="another" className="size-4" defaultChecked={!!sp.admission} /> Save and add another</label>
+        <ActionForm action={saveOrder} submitLabel={null}>
+          <OrderFields
+            residentId={r.id}
+            defaultSource={sp.admission ? "ADMISSION" : undefined}
+            extraOnReview={<label className="flex items-center gap-2 text-sm"><input type="checkbox" name="another" className="size-4" defaultChecked={!!sp.admission} /> Add another med after this one</label>}
+          />
         </ActionForm>
       </div>
     </>

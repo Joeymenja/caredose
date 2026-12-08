@@ -27,7 +27,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
       <>
         <PageHeader title={`Change order: ${o.drugName}`} subtitle="Saving discontinues the current order and starts a new one today. Both stay on the MAR." />
         <div className="card p-6">
-          <ActionForm action={saveOrder} submitLabel="Save changed order">
+          <ActionForm action={saveOrder} submitLabel={null}>
             <OrderFields residentId={o.residentId} o={o} replace />
           </ActionForm>
         </div>

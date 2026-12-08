@@ -18,7 +18,8 @@ export function ActionForm({
 }: {
   action: (prev: FormState, data: FormData) => Promise<FormState>;
   children: React.ReactNode;
-  submitLabel?: string;
+  /** null = the form draws its own submit button (e.g. the last step of a Wizard). */
+  submitLabel?: string | null;
   className?: string;
   danger?: boolean;
 }) {
@@ -40,9 +41,11 @@ export function ActionForm({
       {children}
       {state?.error && <p className="text-sm font-semibold text-rose-600">{state.error}</p>}
       {state?.message && <p className="text-sm font-semibold text-emerald-700">{state.message}</p>}
-      <button className={danger ? "btn-danger" : "btn-primary"} disabled={pending}>
-        {pending ? "Saving…" : submitLabel}
-      </button>
+      {submitLabel !== null && (
+        <button className={danger ? "btn-danger" : "btn-primary"} disabled={pending}>
+          {pending ? "Saving…" : submitLabel}
+        </button>
+      )}
     </form>
   );
 }
