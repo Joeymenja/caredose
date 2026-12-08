@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { requireUser, medTrainingStatus } from "@/lib/auth";
 import { can } from "@/lib/roles";
 import { getResidentPass, pendingAcks, openReoffers } from "@/lib/queries";
+import { ResidentBar } from "@/components/resident-bar";
+import { residentBarProps } from "@/lib/resident-bar";
 import { CardScanner } from "@/components/card-scanner";
 import { PassProvider, AssistCheck, QuickDose, TookAll, DismissReoffer } from "@/components/quick-dose";
 import { assertResidentAccess, HOME_TYPES } from "@/lib/homes";
@@ -56,16 +58,21 @@ export default async function ResidentPass({ params }: { params: Promise<{ resid
     selfAdmin: r.selfAdminLevel === "INDEPENDENT",
     userInitials: user.initials,
     onPass,
+    holds: { pulse: s.order.holdPulseBelow, sbp: s.order.holdSbpBelow, bg: s.order.holdBgBelow },
   });
 
   return (
     <PassProvider selfAdmin={r.selfAdminLevel === "INDEPENDENT"} userId={user.id} initials={user.initials}>
       <Link href="/pass" className="no-print inline-flex items-center gap-1 text-sm font-bold text-brand-700 hover:underline"><ArrowLeft size={15} /> Everyone</Link>
 
+      <ResidentBar r={residentBarProps(r)} />
       {/* Identity: confirm the right person before every pass */}
-      <div className="card mt-3 overflow-hidden">
+      <div id="resident-header" className="card mt-3 overflow-hidden">
         <div className="flex flex-wrap items-center gap-5 p-5">
-          <Avatar photo={r.photo} first={r.firstName} last={r.lastName} color={r.avatarColor} size={88} />
+          <div className="flex flex-col items-center gap-1">
+            <Avatar photo={r.photo} first={r.firstName} last={r.lastName} color={r.avatarColor} size={104} />
+            {!r.photo && <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900" title="Add one on their profile so every staff member can match face to name">No photo on file</span>}
+          </div>
           <div className="min-w-0 flex-1">
             <h1 className="text-3xl font-semibold">{residentName(r)}</h1>
             <div className="mt-0.5 text-sm text-slate-600">
@@ -292,8 +299,13 @@ function DoseCard({ s, children, canGive }: { s: Sched; user: { initials: string
   const { order: o, time, state, admin } = s;
   const yesterday = time.toDateString() !== new Date().toDateString();
   const tint = state === "DUE" ? "ring-2 ring-amber-300" : state === "LATE" ? "ring-2 ring-rose-300" : "";
+  // Traffic light: green given, amber due or refused (offer again), red late, held or missing.
+  const bar = admin
+    ? admin.status === "GIVEN" ? "bg-brand-600" : admin.status === "REFUSED" || admin.status === "AWAY" ? "bg-amber-500" : "bg-rose-600"
+    : state === "LATE" ? "bg-rose-600" : state === "DUE" ? "bg-amber-500" : "";
   return (
-    <div data-drug={o.drugName} className={`card p-5 ${tint} ${admin ? "bg-paper/60" : ""}`}>
+    <div data-drug={o.drugName} className={`card relative overflow-hidden p-5 pl-6 ${tint} ${admin ? "bg-paper/60" : ""}`}>
+      {bar && <span aria-hidden className={`absolute inset-y-0 left-0 w-1.5 ${bar}`} />}
       <div className="flex flex-wrap items-start gap-4">
         <div className="w-[6.5rem] shrink-0">
           <div className="text-2xl font-semibold leading-none text-slate-800" style={{ fontFamily: "var(--font-display)" }}>{fmtTime(time).replace(" ", " ")}</div>

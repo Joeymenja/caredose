@@ -35,9 +35,10 @@ type Props = {
   selfAdmin?: boolean;
   userInitials: string;
   onPass?: boolean;
+  holds?: { pulse?: number | null; sbp?: number | null; bg?: number | null };
 };
 
-export function RecordDose({ orderId, drug, scheduledFor, isPrn, requiredVitals, canGive, late, disabled, disabledReason, takenWord = "Taken", selfAdmin, userInitials, onPass }: Props) {
+export function RecordDose({ orderId, drug, scheduledFor, isPrn, requiredVitals, canGive, late, disabled, disabledReason, takenWord = "Taken", selfAdmin, userInitials, onPass, holds }: Props) {
   const [mode, setMode] = useState<Mode | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ msg: string; status: Mode; at: string } | null>(null);
@@ -45,6 +46,14 @@ export function RecordDose({ orderId, drug, scheduledFor, isPrn, requiredVitals,
   const [observed, setObserved] = useState(!selfAdmin);
   const [before, setBefore] = useState<number | null>(null);
   const [pending, start] = useTransition();
+  const [reading, setReading] = useState<Record<string, number>>({});
+  const [holdNote, setHoldNote] = useState("");
+  // Live hold check: block signing the moment a reading crosses the order's hold limit.
+  const holdHits = [
+    holds?.pulse != null && reading.pulse != null && reading.pulse < holds.pulse && `pulse ${reading.pulse} is under ${holds.pulse}`,
+    holds?.sbp != null && reading.bpSys != null && reading.bpSys < holds.sbp && `BP top number ${reading.bpSys} is under ${holds.sbp}`,
+    holds?.bg != null && reading.bg != null && reading.bg < holds.bg && `blood sugar ${reading.bg} is under ${holds.bg}`,
+  ].filter(Boolean) as string[];
   const need = requiredVitals.split(",").filter(Boolean);
   const allRights = RIGHTS.every(([k]) => rights[k]);
 
@@ -106,7 +115,13 @@ export function RecordDose({ orderId, drug, scheduledFor, isPrn, requiredVitals,
   const reasons = mode === "GIVEN" ? [] : REASONS[mode];
   const titles: Record<Mode, string> = { GIVEN: isPrn ? `Give ${drug}` : `Sign for ${drug}`, REFUSED: "Record refusal", HELD: "Record hold", AWAY: "Resident away", UNAVAILABLE: "Med unavailable" };
   return (
-    <form onSubmit={(e) => { e.preventDefault(); submit(new FormData(e.currentTarget)); }} className="mt-1 space-y-4 rounded-2xl border border-slate-200 bg-slate-50/80 p-4 animate-rise">
+    <form
+      onSubmit={(e) => { e.preventDefault(); submit(new FormData(e.currentTarget)); }}
+      onChange={(e) => {
+        const t = e.target as unknown as HTMLInputElement;
+        if (["pulse", "bpSys", "bg"].includes(t.name)) setReading((r) => { const n = { ...r }; if (t.value === "") delete n[t.name]; else n[t.name] = Number(t.value); return n; });
+      }}
+      className="mt-1 space-y-4 rounded-2xl border border-slate-200 bg-slate-50/80 p-4 animate-rise">
       <div className="flex items-center justify-between">
         <div className="text-[15px] font-extrabold">{titles[mode]}</div>
         <button type="button" className="text-xs font-bold text-slate-500 hover:text-slate-800" onClick={() => { setMode(null); setError(null); }}>Cancel</button>
@@ -154,6 +169,16 @@ export function RecordDose({ orderId, drug, scheduledFor, isPrn, requiredVitals,
         </div>
       )}
 
+      {mode === "GIVEN" && holdHits.length > 0 && (
+        <div role="alert" data-hold-alert className="rounded-xl bg-rose-600 px-4 py-3 text-sm font-semibold text-white">
+          <div className="text-base font-bold">Hold this dose</div>
+          <div>The order says to hold it: {holdHits.join(" and ")}.</div>
+          <button type="button" className="mt-2 rounded-full bg-white px-4 py-2 text-sm font-bold text-rose-700" onClick={() => { setHoldNote(`Hold parameter met: ${holdHits.join(", ")}`); setMode("HELD"); setError(null); }}>
+            Record a hold instead
+          </button>
+        </div>
+      )}
+
       {mode === "GIVEN" && isPrn && (
         <>
           <div>
@@ -171,13 +196,13 @@ export function RecordDose({ orderId, drug, scheduledFor, isPrn, requiredVitals,
         </label>
       )}
 
-      {reasons.length > 0 && <ReasonPicker reasons={reasons} />}
+      {reasons.length > 0 && <ReasonPicker reasons={reasons} initial={mode === "HELD" && holdNote ? reasons[0] : ""} />}
       <div>
         <label className="label">Note {mode === "GIVEN" && late ? "(required: this dose is late)" : "(optional)"}</label>
-        <input name="note" className="input" required={mode === "GIVEN" && late} placeholder={mode === "REFUSED" ? "What did they say? Was the prescriber's guidance followed?" : ""} />
+        <input key={mode} name="note" className="input" defaultValue={mode === "HELD" ? holdNote : ""} required={mode === "GIVEN" && late} placeholder={mode === "REFUSED" ? "What did they say? Was the prescriber's guidance followed?" : ""} />
       </div>
       {error && <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700">{error}</p>}
-      <button className={`${mode === "GIVEN" ? "btn-primary" : "btn-danger"} w-full py-3 text-base sm:w-auto`} disabled={pending || (mode === "GIVEN" && (!allRights || (isPrn && before === null)))} data-action="sign">
+      <button className={`${mode === "GIVEN" ? "btn-primary" : "btn-danger"} w-full py-3 text-base sm:w-auto`} disabled={pending || (mode === "GIVEN" && (!allRights || holdHits.length > 0 || (isPrn && before === null)))} data-action="sign">
         {pending ? "Saving…" : mode === "GIVEN" ? <><Check size={18} strokeWidth={3} /> Sign as {userInitials}</> : "Save"}
       </button>
     </form>
@@ -215,8 +240,8 @@ function Field({ name, label, max, step }: { name: string; label: string; max?: 
   );
 }
 
-function ReasonPicker({ reasons }: { reasons: string[] }) {
-  const [val, setVal] = useState("");
+function ReasonPicker({ reasons, initial = "" }: { reasons: string[]; initial?: string }) {
+  const [val, setVal] = useState(initial);
   return (
     <div className="space-y-2">
       <label className="label">Reason</label>

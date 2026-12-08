@@ -5,6 +5,7 @@ import { getCatchUp } from "@/lib/catchup";
 import { db } from "@/lib/db";
 import { signInProblems } from "@/lib/security-alerts";
 import { can } from "@/lib/roles";
+import { FacilityDashboard } from "./facility-dashboard";
 import { AckButton } from "@/components/record-dose";
 import { residentName } from "@/components/ui";
 import { fmtDateTime, fmtTime } from "@/lib/schedule";
@@ -34,6 +35,8 @@ export default async function CatchUp() {
         </div>
         <Link href="/pass" className="btn-primary">Go to residents <ArrowRight size={18} /></Link>
       </div>
+
+      {can(user.role, "manageTraining") && <FacilityDashboard user={user} />}
 
       <div className="grid gap-3 lg:grid-cols-2">
         {c.acks.length > 0 && (

@@ -36,7 +36,7 @@ export default async function ResidentPage({ params }: { params: Promise<{ id: s
 
   return (
     <>
-      <div className="card mb-6 p-5">
+      <div id="resident-header" className="card mb-6 p-5">
         <div className="flex flex-wrap items-center gap-5">
           <div className="flex flex-col items-center gap-1">
             <Avatar photo={r.photo} first={r.firstName} last={r.lastName} color={r.avatarColor} size={88} />

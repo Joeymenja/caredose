@@ -18,6 +18,13 @@ export async function switchHome(homeId: string) {
 export async function pickHouse(homeId: string) {
   const { redirect } = await import("next/navigation");
   await switchHome(homeId);
+  // Floor staff go straight to the med pass when there's nothing new to read.
+  const user = await assertUser();
+  if (["BHT", "MEDTECH"].includes(user.role)) {
+    const { getCatchUp } = await import("@/lib/catchup");
+    const c = await getCatchUp(user, homeId);
+    if (!c.acks.length && !c.missed.length && !c.notes.length && !c.incidents.length) redirect("/pass");
+  }
   redirect("/");
 }
 
