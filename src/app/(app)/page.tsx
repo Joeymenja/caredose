@@ -9,7 +9,7 @@ import { can } from "@/lib/roles";
 import { ArrowRight, BellRing, Syringe, Luggage, Pill, Clock3, ShieldCheck, GraduationCap } from "lucide-react";
 
 function ago(d: Date) {
-  const m = Math.round((Date.now() - d.getTime()) / 60000);
+  const m = Math.round((new Date().getTime() - d.getTime()) / 60000);
   if (m < 60) return `${m} min ago`;
   const h = Math.round(m / 60);
   return h < 36 ? `${h} hr ago` : `${Math.round(h / 24)} days ago`;
@@ -31,7 +31,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
     orderBy: { createdAt: "desc" }, include: { outgoing: true, incoming: true },
   });
   const passes = await db.leavePass.findMany({ where: { returnedAt: null, resident: { homeId } }, include: { resident: true }, orderBy: { expectedReturn: "asc" } });
-  const soon = new Date(Date.now() + 30 * 86400000);
+  const soon = new Date(new Date().getTime() + 30 * 86400000);
   const expiring = can(user.role, "manageTraining")
     ? await db.trainingRecord.findMany({ where: { expiresAt: { lte: soon }, user: { active: true, homes: { some: { homeId } } } }, include: { user: true }, orderBy: { expiresAt: "asc" } })
     : [];

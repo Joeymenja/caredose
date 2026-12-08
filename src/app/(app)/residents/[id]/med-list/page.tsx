@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
+import { requireResidentAccess } from "@/lib/homes";
 import { db } from "@/lib/db";
 import { PrintButton } from "@/components/print-button";
 import { PrintHeader } from "@/components/print-header";
@@ -9,8 +10,9 @@ import type { MedOrder } from "@prisma/client";
 
 /** One-page current medication list: for ER transfers, doctor visits and pharmacy reviews. */
 export default async function MedList({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ dc?: string }> }) {
-  await requireUser();
+  const user = await requireUser();
   const { id } = await params;
+  await requireResidentAccess(user, id);
   const { dc } = await searchParams;
   const r = await db.resident.findUnique({ where: { id } });
   if (!r) notFound();

@@ -17,14 +17,12 @@ export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; b
 
 export function Nav({ items }: { items: NavItem[] }) {
   const path = usePathname();
-  let lastGroup: string | undefined;
   return (
     <nav className="flex gap-1 overflow-x-auto pb-1 md:flex-col md:overflow-visible md:pb-0">
-      {items.map((it) => {
+      {items.map((it, i) => {
         const active = it.href === "/" ? path === "/" : path === it.href || path.startsWith(it.href + "/");
         const Icon = ICONS[it.icon];
-        const header = it.group && it.group !== lastGroup ? it.group : null;
-        lastGroup = it.group;
+        const header = it.group && it.group !== items[i - 1]?.group ? it.group : null;
         return (
           <div key={it.href} className="contents">
             {header && <div className="eyebrow mt-4 hidden px-3 pb-1 md:block">{header}</div>}

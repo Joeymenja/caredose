@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
+import { requireResidentAccess } from "@/lib/homes";
 import { db } from "@/lib/db";
 import { can } from "@/lib/roles";
 import { Avatar, PageHeader, StatusBadge, Tag, Empty, residentName } from "@/components/ui";
@@ -13,6 +14,7 @@ import { addDays, age, fmtDate, fmtDateTime, fmtTime, vitalsSummary } from "@/li
 export default async function ResidentPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser();
   const { id } = await params;
+  await requireResidentAccess(user, id);
   const r = await db.resident.findUnique({
     where: { id },
     include: { orders: { orderBy: [{ status: "asc" }, { drugName: "asc" }] } },
@@ -32,26 +34,37 @@ export default async function ResidentPage({ params }: { params: Promise<{ id: s
 
   return (
     <>
-      <div className="mb-6 flex flex-wrap items-center gap-4">
-        <div className="flex flex-col items-center gap-1">
-          <Avatar photo={r.photo} first={r.firstName} last={r.lastName} color={r.avatarColor} size={80} />
-          {manage && r.status !== "DISCHARGED" && <PhotoUpload residentId={r.id} hasPhoto={!!r.photo} />}
+      <div className="card mb-6 p-5">
+        <div className="flex flex-wrap items-center gap-5">
+          <div className="flex flex-col items-center gap-1">
+            <Avatar photo={r.photo} first={r.firstName} last={r.lastName} color={r.avatarColor} size={88} />
+            {manage && r.status !== "DISCHARGED" && <PhotoUpload residentId={r.id} hasPhoto={!!r.photo} />}
+          </div>
+          <div className="min-w-0 flex-1">
+            <h1 className="text-3xl font-semibold">{residentName(r)}</h1>
+            <div className="text-sm text-slate-600">Room {r.room} · {age(r.dob)} years old · admitted {fmtDate(r.admittedAt)} ({Math.round((new Date().getTime() - r.admittedAt.getTime()) / 86400000)} days)</div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              <StatusBadge status={r.status} label={r.status === "AWAY" ? `Away: ${r.awayReason}` : r.status === "ACTIVE" ? "In house" : undefined} />
+              {r.legalStatus !== "Voluntary" && <Tag tone="slate">{r.legalStatus}</Tag>}
+              {r.selfAdminLevel === "INDEPENDENT" && <Tag tone="sky">Self-administers</Tag>}
+              {r.careLevel != null && <Tag tone="brand">{careLevelLabel(r.careLevel)}</Tag>}
+            </div>
+          </div>
+          <div className="no-print flex flex-col gap-2">
+            {r.status !== "DISCHARGED" && <Link href={`/pass/${r.id}`} className="btn-primary">Pass meds</Link>}
+            {manage && <Link href={`/residents/${r.id}/edit`} className="btn-secondary btn-sm">Edit profile</Link>}
+          </div>
         </div>
-        <div className="flex-1">
-          <h1 className="text-2xl font-bold">{residentName(r)}</h1>
-          <div className="text-sm text-slate-600">Room {r.room} · {r.wing} · {age(r.dob)} yrs · admitted {fmtDate(r.admittedAt)}</div>
-          <div className="mt-1 flex gap-2"><StatusBadge status={r.status} label={r.status === "AWAY" ? `Away: ${r.awayReason}` : undefined} /><Tag tone="brand">{careLevelLabel(r.careLevel)}</Tag></div>
-        </div>
-        <div className="no-print flex flex-wrap gap-2">
-          {r.status !== "DISCHARGED" && <Link href={`/pass/${r.id}`} className="btn-primary">Pass meds</Link>}
-          <Link href={`/residents/${r.id}/med-list`} className="btn-secondary">Print med list</Link>
-          <Link href={`/residents/${r.id}/face-sheet`} className="btn-secondary">Face sheet</Link>
-          <Link href={`/reports/mar/${r.id}?month=${month}`} className="btn-secondary">Monthly MAR</Link>
-          <Link href={`/reports/mar/${r.id}?month=${month}&tar=1`} className="btn-secondary">TAR</Link>
-          <Link href={`/residents/${r.id}/vitals`} className="btn-secondary">Vitals</Link>
-          <Link href={`/residents/${r.id}/care-plan`} className="btn-secondary">Care plan</Link>
-          <Link href={`/incidents/new?resident=${r.id}`} className="btn-secondary">Report incident</Link>
-          {manage && <Link href={`/residents/${r.id}/edit`} className="btn-secondary">Edit</Link>}
+        <div className="no-print mt-4 flex flex-wrap gap-1.5 border-t border-slate-100 pt-4">
+          <Link href={`/reports/psych/${r.id}`} className="btn-secondary btn-sm">Psychiatrist report</Link>
+          <Link href={`/residents/${r.id}/med-list`} className="btn-secondary btn-sm">Med list</Link>
+          <Link href={`/reports/mar/${r.id}?month=${month}`} className="btn-secondary btn-sm">MAR</Link>
+          <Link href={`/reports/mar/${r.id}?month=${month}&tar=1`} className="btn-secondary btn-sm">TAR</Link>
+          <Link href={`/residents/${r.id}/face-sheet`} className="btn-secondary btn-sm">Face sheet</Link>
+          <Link href={`/residents/${r.id}/vitals`} className="btn-secondary btn-sm">Vitals</Link>
+          <Link href={`/residents/${r.id}/care-plan`} className="btn-secondary btn-sm">Care plan</Link>
+          {r.status === "ACTIVE" && <Link href={`/passes/new?r=${r.id}`} className="btn-secondary btn-sm">Start home pass</Link>}
+          <Link href={`/incidents/new?resident=${r.id}`} className="btn-secondary btn-sm">Report incident</Link>
         </div>
       </div>
 
@@ -59,22 +72,26 @@ export default async function ResidentPage({ params }: { params: Promise<{ id: s
         <div className="card p-4 text-sm lg:col-span-2">
           <dl className="grid grid-cols-[9rem_1fr] gap-y-2">
             <dt className="text-slate-500">Allergies</dt><dd className={r.allergies !== "NKDA" ? "font-bold text-rose-700" : ""}>{r.allergies}</dd>
-            <dt className="text-slate-500">Code status</dt><dd className="font-semibold">{r.codeStatus}</dd>
             <dt className="text-slate-500">Diagnoses</dt><dd>{r.diagnoses || "—"}</dd>
+            <dt className="text-slate-500">Legal status</dt><dd>{r.legalStatus}{r.guardian && <> · Guardian: {r.guardian}</>}</dd>
+            <dt className="text-slate-500">Psychiatric prescriber</dt><dd>{r.psychiatrist || "—"}</dd>
+            <dt className="text-slate-500">Medications</dt><dd>{r.selfAdminLevel === "INDEPENDENT" ? "Self-administers; staff monitor and document" : "Staff assist with self-administration"}</dd>
+            <dt className="text-slate-500">Code status</dt><dd className="font-semibold">{r.codeStatus}</dd>
             <dt className="text-slate-500">Date of birth</dt><dd>{r.dob.toLocaleDateString("en-US")}</dd>
             <dt className="text-slate-500">Physician</dt><dd>{r.physician || "—"} {r.physicianPhone}</dd>
             <dt className="text-slate-500">Pharmacy</dt><dd>{r.pharmacy || "—"}</dd>
-            <dt className="text-slate-500">Emergency / POA</dt><dd>{r.emergencyContact || "—"}</dd>
+            <dt className="text-slate-500">Emergency contact</dt><dd>{r.emergencyContact || "—"}</dd>
             <dt className="text-slate-500">Diet notes</dt><dd>{r.dietNotes || "—"}</dd>
           </dl>
         </div>
         {manage && r.status !== "DISCHARGED" && (
           <div className="card space-y-4 p-4">
-            <h2 className="font-bold">Resident status</h2>
+            <h2 className="text-lg font-semibold">Where they are</h2>
             {r.status === "ACTIVE" ? (
               <ActionForm action={setResidentStatus} submitLabel="Mark away" className="space-y-2">
                 <input type="hidden" name="id" value={r.id} /><input type="hidden" name="status" value="AWAY" />
-                <input name="reason" className="input" placeholder="e.g. Hospital, family visit" required />
+                <input name="reason" className="input" placeholder="e.g. Hospital, court, AWOL" required />
+                <p className="text-xs text-slate-500">Going home for a visit with meds? <Link href={`/passes/new?r=${r.id}`} className="font-bold text-brand-700 underline">Start a home pass</Link> instead.</p>
               </ActionForm>
             ) : (
               <ActionForm action={setResidentStatus} submitLabel="Back in building" className="space-y-2">
@@ -119,7 +136,7 @@ export default async function ResidentPage({ params }: { params: Promise<{ id: s
                       {[h.reason, vitalsSummary(h.vitals), h.note, h.followUpResult && `follow-up: ${h.followUpResult.toLowerCase().replace("_", " ")}`].filter(Boolean).join(" · ")}
                       {h.voidedAt && <div className="no-underline">Struck out by {h.voidedBy?.initials}: {h.voidReason}</div>}
                     </td>
-                    <td className="td">{h.user.initials}</td>
+                    <td className="td"><span className="initials">{h.user.initials}</span></td>
                   </tr>
                 ))}
               </tbody>
@@ -141,14 +158,16 @@ function OrderTable({ list, residentId }: { list: Awaited<ReturnType<typeof db.m
           {list.map((o) => (
             <tr key={o.id} className="hover:bg-slate-50">
               <td className="td">
-                <Link href={`/residents/${residentId}/orders/${o.id}`} className="font-semibold text-brand-900 hover:underline">{o.drugName} {o.strength}</Link>
-                {o.controlled && <> <Tag tone="violet">C-{o.schedule}</Tag></>}
+                <Link href={`/residents/${residentId}/orders/${o.id}`} className="font-bold text-slate-900 hover:underline">{o.drugName} {o.strength}</Link>
+                {o.psychotropic && <> <Tag tone="violet">Psych</Tag></>}
+                {o.controlled && <> <Tag tone="slate">C-{o.schedule}</Tag></>}
+                {o.highAlert && <> <Tag tone="amber">High alert</Tag></>}
                 {o.category === "TREATMENT" && <> <Tag tone="brand">TAR</Tag></>}
               </td>
               <td className="td">{o.doseText} · {o.route}</td>
-              <td className="td">{o.type === "PRN" ? <Tag>PRN</Tag> : o.times.split(",").map((t) => <span key={t} className="mr-1 inline-block rounded bg-slate-100 px-1.5 text-xs">{t}</span>)}<div className="text-xs text-slate-500">{o.frequencyText}</div></td>
+              <td className="td">{o.type === "INJECTION" ? <Tag tone="violet">Every {o.injectionDays}d</Tag> : o.type === "PRN" ? <Tag>PRN</Tag> : o.times.split(",").map((t) => <span key={t} className="mr-1 inline-block rounded bg-slate-100 px-1.5 text-xs">{t}</span>)}<div className="text-xs text-slate-500">{o.frequencyText}</div></td>
               <td className="td">{o.indication}</td>
-              <td className={`td ${o.status === "ACTIVE" && o.quantityOnHand <= o.refillThreshold ? "font-bold text-rose-700" : ""}`}>{o.quantityOnHand}</td>
+              <td className={`td ${o.status === "ACTIVE" && o.type !== "INJECTION" && o.quantityOnHand <= o.refillThreshold ? "font-bold text-rose-700" : ""}`}>{o.type === "INJECTION" ? "clinic" : o.quantityOnHand}</td>
               <td className="td"><StatusBadge status={o.status} />{o.statusReason && <div className="text-xs text-slate-500">{o.statusReason}</div>}</td>
             </tr>
           ))}

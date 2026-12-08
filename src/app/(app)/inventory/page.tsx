@@ -6,11 +6,13 @@ import { PageHeader, Tag, residentName } from "@/components/ui";
 import { ActionForm } from "@/components/action-form";
 import { requestRefill } from "./actions";
 import { fmtDate } from "@/lib/schedule";
+import { getActiveHome } from "@/lib/homes";
 
 export default async function Inventory() {
   const user = await requireUser();
+  const home = await getActiveHome(user);
   const orders = await db.medOrder.findMany({
-    where: { status: "ACTIVE", resident: { status: { not: "DISCHARGED" } } },
+    where: { status: "ACTIVE", type: { not: "INJECTION" }, resident: { status: { not: "DISCHARGED" }, homeId: home?.id ?? "__none__" } },
     include: { resident: true },
     orderBy: [{ resident: { room: "asc" } }, { drugName: "asc" }],
   });
@@ -48,7 +50,7 @@ export default async function Inventory() {
 
   return (
     <>
-      <PageHeader title="Refills & stock" subtitle="Stock goes down automatically with every dose given. Receive deliveries from the stock log." />
+      <PageHeader eyebrow={home?.name} title="Refills & stock" subtitle="Stock goes down by itself with every dose and home pass. Days-left tells you what to reorder before it runs out." />
       <h2 className="mb-2 font-bold text-rose-700">Running low ({low.length})</h2>
       <div className="card mb-8 overflow-x-auto"><table className="w-full">{head}<tbody className="divide-y divide-slate-100">{low.map((o) => <Row key={o.id} o={o} />)}</tbody></table></div>
       <h2 className="mb-2 font-bold">Everything else</h2>

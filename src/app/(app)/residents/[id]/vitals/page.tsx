@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
+import { requireResidentAccess } from "@/lib/homes";
 import { db } from "@/lib/db";
 import { can } from "@/lib/roles";
 import { PageHeader, Empty, residentName } from "@/components/ui";
@@ -12,6 +13,7 @@ import { addDays, fmtDateTime } from "@/lib/schedule";
 export default async function VitalsPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser();
   const { id } = await params;
+  await requireResidentAccess(user, id);
   const r = await db.resident.findUnique({ where: { id } });
   if (!r) notFound();
   const rows = await db.vitalSign.findMany({ where: { residentId: id, takenAt: { gte: addDays(new Date(), -90) } }, include: { user: true }, orderBy: { takenAt: "desc" } });

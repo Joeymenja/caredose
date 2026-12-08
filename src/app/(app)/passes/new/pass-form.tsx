@@ -16,7 +16,7 @@ function local(d: Date) {
 
 export function PassForm({ residents, initial }: { residents: Res[]; initial?: string }) {
   const [rid, setRid] = useState(initial && residents.some((r) => r.id === initial) ? initial : residents[0]?.id ?? "");
-  const [back, setBack] = useState(local(new Date(Date.now() + 24 * 3600000)));
+  const [back, setBack] = useState(() => local(new Date(new Date().getTime() + 24 * 3600000)));
   const r = residents.find((x) => x.id === rid);
   const suggestions = useMemo(() => {
     if (!r) return {};

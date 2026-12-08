@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { assertUser, verifyWitness } from "@/lib/auth";
+import { assertResidentAccess, getActiveHome } from "@/lib/homes";
 import { audit } from "@/lib/audit";
 import type { FormState } from "@/components/action-form";
 
@@ -28,6 +29,7 @@ export async function stockEvent(_: FormState, form: FormData): Promise<FormStat
     if (type !== "RECEIVED" && !note) return { error: "A reason is required" };
 
     const order = await db.medOrder.findUniqueOrThrow({ where: { id: orderId } });
+    await assertResidentAccess(user, order.residentId);
     // Controlled meds: every movement other than a delivery needs a second staff member.
     const needsWitness = order.controlled && type !== "RECEIVED";
     const witness = needsWitness || (order.controlled && form.get("witnessUser")) ? await witnessFrom(form, user.id) : null;
@@ -56,6 +58,8 @@ export async function requestRefill(_: FormState, form: FormData): Promise<FormS
   try {
     const user = await assertUser("inventory");
     const orderId = String(form.get("orderId"));
+    const existing = await db.medOrder.findUniqueOrThrow({ where: { id: orderId } });
+    await assertResidentAccess(user, existing.residentId);
     const order = await db.medOrder.update({ where: { id: orderId }, data: { refillRequested: new Date() } });
     await audit(user.id, "REFILL_REQUESTED", "MedOrder", orderId, { drug: order.drugName, onHand: order.quantityOnHand });
     revalidatePath("/", "layout");
@@ -65,12 +69,13 @@ export async function requestRefill(_: FormState, form: FormData): Promise<FormS
   }
 }
 
-/** End-of-shift narcotic count, signed by the outgoing user and a witness from the incoming shift. */
+/** Controlled count at handoff (whenever the med keys change hands), signed by the counter and the person taking over. */
 export async function submitShiftCount(_: FormState, form: FormData): Promise<FormState> {
   try {
     const user = await assertUser("inventory");
     const witness = await witnessFrom(form, user.id);
-    const orders = await db.medOrder.findMany({ where: { controlled: true, status: { not: "DISCONTINUED" } } });
+    const home = await getActiveHome(user);
+    const orders = await db.medOrder.findMany({ where: { controlled: true, status: { not: "DISCONTINUED" }, resident: { homeId: home?.id ?? "__none__", status: { not: "DISCHARGED" } } } });
     const lines = orders.map((o) => {
       const raw = form.get(`count_${o.id}`);
       if (raw === null || raw === "") throw new Error(`Enter a count for ${o.drugName} ${o.strength}`);

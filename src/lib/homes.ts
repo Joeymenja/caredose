@@ -43,3 +43,13 @@ export async function assertResidentAccess(user: SessionUser, residentId: string
   if (can(user.role, "allHomes")) return;
   if (!user.homes.some((h) => h.homeId === r.homeId)) throw new Error("That resident is in a home you aren't assigned to");
 }
+
+/** For pages: 404 unless the user may see this resident. */
+export async function requireResidentAccess(user: SessionUser, residentId: string) {
+  const { notFound } = await import("next/navigation");
+  try {
+    await assertResidentAccess(user, residentId);
+  } catch {
+    notFound();
+  }
+}

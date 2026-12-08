@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { heartbeat, lockAndSwitch } from "@/app/login/actions";
 
 /**
@@ -8,17 +9,20 @@ import { heartbeat, lockAndSwitch } from "@/app/login/actions";
  * show a short countdown, then sign out. While someone is active, keep the server session alive.
  */
 export function IdleGuard({ minutes }: { minutes: number }) {
-  const last = useRef(Date.now());
-  const lastBeat = useRef(Date.now());
+  const last = useRef(0);
+  const lastBeat = useRef(0);
   const [warn, setWarn] = useState<number | null>(null);
+  const router = useRouter();
 
   useEffect(() => {
+    last.current = Date.now();
+    lastBeat.current = Date.now();
     const bump = () => {
       last.current = Date.now();
       setWarn(null);
       if (Date.now() - lastBeat.current > 3 * 60_000) {
         lastBeat.current = Date.now();
-        heartbeat().then((ok) => { if (!ok) window.location.href = "/login?idle=1"; }).catch(() => {});
+        heartbeat().then((ok) => { if (!ok) router.push("/login?idle=1"); }).catch(() => {});
       }
     };
     const evs = ["pointerdown", "keydown", "scroll", "touchstart"] as const;
@@ -35,7 +39,7 @@ export function IdleGuard({ minutes }: { minutes: number }) {
       evs.forEach((e) => window.removeEventListener(e, bump));
       clearInterval(t);
     };
-  }, [minutes]);
+  }, [minutes, router]);
 
   if (warn === null) return null;
   return (

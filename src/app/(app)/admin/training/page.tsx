@@ -18,7 +18,7 @@ export default async function Training() {
   });
   const kinds = Object.entries(TRAINING_KINDS);
   const now = new Date();
-  const soon = new Date(Date.now() + 30 * 86400000);
+  const soon = new Date(new Date().getTime() + 30 * 86400000);
   let gaps = 0;
   const cells = staff.map((s) => kinds.map(([k, meta]) => {
     const r = s.trainings.find((t) => t.kind === k);

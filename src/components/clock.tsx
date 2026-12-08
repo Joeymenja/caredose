@@ -6,9 +6,9 @@ import { useEffect, useState } from "react";
 export function Clock({ tz }: { tz: string }) {
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
-    setNow(new Date());
+    const first = setTimeout(() => setNow(new Date()), 0);
     const t = setInterval(() => setNow(new Date()), 15_000);
-    return () => clearInterval(t);
+    return () => { clearTimeout(first); clearInterval(t); };
   }, []);
   if (!now) return <div className="h-10" />;
   return (
