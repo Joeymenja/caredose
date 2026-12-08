@@ -4,7 +4,22 @@ An original eMAR (electronic medication administration record) built for group h
 
 > **Demo data only.** Every resident and staff member in the seed data is made up. Don't put real resident information in this app until the "Before real use" list below is done.
 
-## What's new: BHRF edition
+## What's new: floor redesign (Dec 2026)
+
+Rebuilt around how a BHT actually works a house, on Google's open Material 3 design system with our own warm palette.
+
+- **Pick your house** after signing in, then a **catch-up screen**: what changed since *you* were last here (order changes to read, missed doses, PRNs waiting on a check, refusals to re-offer, who has the med keys, passes, incidents, notes).
+- **Med pass:** one safety check per resident ("I checked it's Jaylen"), then **Took it / Didn't take** on each med. Didn't take asks why in plain words and offers a **re-offer reminder** (15 min, 30 min, 1 hour) that shows up for whoever has the tablet then. "Took all" for the whole cup. Pill appearance and "how they like to take meds" on screen.
+- **Works without internet:** doses are saved on the tablet with the real time and sync when the connection is back. Cached screens are wiped at the sign-in screen.
+- **Med keys:** whoever takes the keys does a blind controlled count with the person handing off; the top bar always shows who has them.
+- **Barcode check:** scan a med card (tablet camera or handheld scanner) and CareDose says whether it's on the resident's list. Demo: on Derek, Jaylen or Mari, type `9999910001` (Derek's sertraline) to see a match or a warning.
+- **Drug lookup** from RxNorm (free NLM database) when entering orders.
+- **Two-step sign-in** with any authenticator app (required for admins), security headers, no caching of pages.
+- **Full record download** per resident (audited) and a **Record keeping** page (Arizona's 6-year rule).
+- **Downtime MAR:** print the next 72 hours for the med room binder.
+- **Drafts in [`docs/`](docs/README.md):** hosting guide, HIPAA risk analysis, floor policies, downtime procedure.
+
+## BHRF edition
 
 - **Warm, paper-MAR design**: off-white paper, soft cards, initials in "ink", Fraunces + Nunito type
 - **Shared-tablet sign-in**: register a tablet to a home once, then staff tap their name and enter a 4-6 digit PIN. Auto sign-out after 15 idle minutes (with a 60-second warning), "Sign off & switch user", and lockout after 5 wrong tries
@@ -90,11 +105,11 @@ Key files:
 
 ## Next up
 
-Family and provider portals, secure messaging, e-consents, document storage, activities calendar, then billing and operations (invoices, charge capture, personal funds, scheduling, CRM, work orders). Also: barcode scanning, second-nurse order verification, drug database lookup with allergy/interaction warnings, offline mode, multi-facility.
+Family and provider portals, secure messaging, e-consents, document storage, activities calendar, then billing and operations (invoices, charge capture, personal funds, scheduling, CRM, work orders). Also: second-nurse order verification, licensed drug database for allergy and interaction warnings, pharmacy order feed (HL7/NCPDP).
 
 ## Before real use (HIPAA)
 
 - Host on a HIPAA-eligible provider with a signed BAA (e.g. AWS, Azure, GCP) and use PostgreSQL with encryption at rest and backups
 - HTTPS only, strong unique `SESSION_SECRET`, password rules, account lockout and automatic sign-out on idle
-- Two-factor sign-in for admins and nurses
-- Risk assessment, policies, staff training, and a legal review of state eMAR rules for your facility
+- Two-step sign-in is built; decide which roles must use it (`MFA_REQUIRED_ROLES`)
+- Review and adopt the drafts in [`docs/`](docs/README.md): risk analysis, policies, downtime procedure; get a legal review
