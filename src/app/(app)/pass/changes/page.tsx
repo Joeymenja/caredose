@@ -30,7 +30,7 @@ export default async function MedChanges() {
         actions={pending.length > 1 ? <AckButton orderIds={pending.map((p) => p.id)} label={`I've read all ${pending.length}`} className="btn-primary" /> : undefined}
       />
       {pending.length === 0 ? (
-        <Empty icon="✅">You&apos;re up to date on every change.</Empty>
+        <Empty>You&apos;re up to date on every change.</Empty>
       ) : (
         <div className="space-y-4">
           {[...byResident.values()].map((list) => {

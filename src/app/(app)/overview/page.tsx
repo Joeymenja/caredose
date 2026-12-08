@@ -72,7 +72,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <Section title="Needs you" className="lg:col-span-2">
           {nothing ? (
-            <Empty icon="☀️">Nothing due right now. The next dose is {board.rows.flatMap((r) => r.next ? [r.next.time] : []).sort((a, b) => a.getTime() - b.getTime())[0] ? `at ${fmtTime(board.rows.flatMap((r) => r.next ? [r.next.time] : []).sort((a, b) => a.getTime() - b.getTime())[0])}` : "tomorrow"}.</Empty>
+            <Empty>Nothing due right now. The next dose is {board.rows.flatMap((r) => r.next ? [r.next.time] : []).sort((a, b) => a.getTime() - b.getTime())[0] ? `at ${fmtTime(board.rows.flatMap((r) => r.next ? [r.next.time] : []).sort((a, b) => a.getTime() - b.getTime())[0])}` : "tomorrow"}.</Empty>
           ) : (
             <ul className="-mx-2 divide-y divide-slate-100">
               {acks.length > 0 && (
