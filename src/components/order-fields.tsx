@@ -13,13 +13,21 @@ const PRESETS: [string, string, string][] = [
   ["Four times daily", "08:00,12:00,16:00,20:00", "Four times daily"],
   ["At bedtime", "21:00", "At bedtime"],
 ];
+const ORDER_SOURCES: [string, string][] = [
+  ["PRESCRIPTION", "New prescription"],
+  ["PHARMACY", "Pharmacy label / delivery"],
+  ["HOSPITAL", "Hospital discharge"],
+  ["ADMISSION", "Admission med list"],
+  ["PHONE", "Phone order"],
+];
 const VITALS: [string, string][] = [["BP", "Blood pressure"], ["PULSE", "Pulse"], ["BG", "Blood sugar"], ["PAIN", "Pain score"], ["TEMP", "Temperature"], ["SPO2", "SpO2"]];
 
-export function OrderFields({ residentId, o, replace }: { residentId: string; o?: MedOrder; replace?: boolean }) {
+export function OrderFields({ residentId, o, replace, defaultSource }: { residentId: string; o?: MedOrder; replace?: boolean; defaultSource?: string }) {
   const [type, setType] = useState(o?.type ?? "SCHEDULED");
   const [times, setTimes] = useState(o?.times.split(",").join(", ") ?? "");
   const [freq, setFreq] = useState(o?.frequencyText ?? "");
   const [controlled, setControlled] = useState(o?.controlled ?? false);
+  const [source, setSource] = useState(o?.orderSource ?? defaultSource ?? "PRESCRIPTION");
   const req = new Set((o?.requiredVitals ?? "").split(",").filter(Boolean));
   const today = new Date().toISOString().slice(0, 10);
 
@@ -27,6 +35,27 @@ export function OrderFields({ residentId, o, replace }: { residentId: string; o?
     <div className="space-y-6">
       <input type="hidden" name="residentId" value={residentId} />
       {replace && o && <input type="hidden" name="replaceId" value={o.id} />}
+
+      <fieldset>
+        <legend className="mb-2 text-sm font-bold">Where did this order come from?</legend>
+        <div className="flex flex-wrap gap-2">
+          {ORDER_SOURCES.map(([v, label]) => (
+            <label key={v} className="chip has-[:checked]:chip-on cursor-pointer">
+              <input type="radio" name="orderSource" value={v} className="sr-only" checked={source === v} onChange={() => setSource(v)} /> {label}
+            </label>
+          ))}
+        </div>
+        <div className="mt-3 grid gap-4 sm:grid-cols-3">
+          <I label="Rx number (from the label)" name="rxNumber" d={o?.rxNumber} placeholder="Optional" />
+        </div>
+        {source === "PHONE" && (
+          <label className="mt-3 flex items-start gap-2 rounded-m3-sm bg-clay-50 p-3 text-sm text-clay-900">
+            <input type="checkbox" name="readBack" required className="mt-0.5 size-4" />
+            <span>I read the whole order back to the prescriber and they confirmed it. (Phone orders must be signed by the prescriber later.)</span>
+          </label>
+        )}
+        <p className="mt-2 text-xs text-slate-600">After you save, a second staff member checks the entry against the prescription or label.</p>
+      </fieldset>
 
       <fieldset className="grid gap-4 sm:grid-cols-3">
         <legend className="mb-2 text-sm font-bold">Medication or treatment</legend>

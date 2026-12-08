@@ -13,24 +13,27 @@ datasource db {
 }
 
 model User {
-  id           String    @id @default(cuid())
-  name         String
-  initials     String
-  username     String    @unique
-  passwordHash String
-  role         String // ADMIN | NURSE | BHP | BHT | MEDTECH | VIEWER
-  active       Boolean   @default(true)
-  createdAt    DateTime  @default(now())
+  id             String    @id @default(cuid())
+  name           String
+  initials       String
+  username       String    @unique
+  passwordHash   String
+  role           String // ADMIN | NURSE | BHP | BHT | MEDTECH | VIEWER
+  active         Boolean   @default(true)
+  createdAt      DateTime  @default(now())
   // Quick sign-in on a shared home device. PIN is 4-6 digits, bcrypt hashed.
-  pinHash      String?
-  failedLogins Int       @default(0)
-  lockedUntil  DateTime?
-  lastLoginAt  DateTime?
-  prevLoginAt  DateTime? // the sign-in before this one: drives "since you were last here"
-  totpSecret   String? // MFA for password sign-in (office computers)
-  totpEnabled  Boolean   @default(false)
+  pinHash        String?
+  failedLogins   Int       @default(0)
+  lockedUntil    DateTime?
+  lastLoginAt    DateTime?
+  prevLoginAt    DateTime? // the sign-in before this one: drives "since you were last here"
+  totpSecret     String? // MFA for password sign-in (office computers)
+  totpEnabled    Boolean   @default(false)
+  // Med coordinator: may enter and change med orders even without a nurse/BHP role.
+  canEnterOrders Boolean   @default(false)
 
   homes           UserHome[]
+  ordersVerified  MedOrder[]       @relation("OrderVerifiedBy")
   trainings       TrainingRecord[] @relation("TrainingOf")
   trainingsLogged TrainingRecord[] @relation("TrainingBy")
   orderAcks       OrderAck[]
@@ -223,6 +226,13 @@ model MedOrder {
   refillRequested DateTime?
   createdById     String?
   createdBy       User?     @relation(fields: [createdById], references: [id])
+  // Where the order came from: PRESCRIPTION | PHONE | HOSPITAL | PHARMACY | ADMISSION
+  orderSource     String    @default("PRESCRIPTION")
+  rxNumber        String    @default("")
+  // Second check: another staff member compared the entry with the prescription or label.
+  verifiedById    String?
+  verifiedBy      User?     @relation("OrderVerifiedBy", fields: [verifiedById], references: [id])
+  verifiedAt      DateTime?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -234,40 +244,40 @@ model MedOrder {
 }
 
 model Administration {
-  id             String    @id @default(cuid())
-  orderId        String
-  order          MedOrder  @relation(fields: [orderId], references: [id])
-  residentId     String
-  resident       Resident  @relation(fields: [residentId], references: [id])
-  scheduledFor   DateTime? // null for PRN
-  recordedAt     DateTime  @default(now())
-  status         String // GIVEN | REFUSED | HELD | AWAY | UNAVAILABLE
-  rightsChecked  Boolean   @default(false) // resident, med, dose, route, time confirmed before signing
-  observed       Boolean   @default(false) // staff watched the resident take it (assisted self-administration)
-  prnBefore      Int? // 0-10 symptom rating before a PRN
-  prnAfter       Int? // 0-10 rating at follow-up
-  injectionSite  String?
-  givenAt        String? // for injections given elsewhere, e.g. clinic name
-  late           Boolean   @default(false)
-  reason         String? // refusal/hold reason or PRN reason
-  note           String?
-  vitals         String? // JSON {bpSys,bpDia,pulse,bg,pain,temp,spo2}
-  followUpDueAt  DateTime?
-  followUpResult String? // EFFECTIVE | PARTIAL | NOT_EFFECTIVE
-  followUpNote   String?
-  followUpAt     DateTime?
-  followUpById   String?
-  followUpBy     User?     @relation("FollowUpBy", fields: [followUpById], references: [id])
-  userId         String
-  user           User      @relation("AdminBy", fields: [userId], references: [id])
+  id              String    @id @default(cuid())
+  orderId         String
+  order           MedOrder  @relation(fields: [orderId], references: [id])
+  residentId      String
+  resident        Resident  @relation(fields: [residentId], references: [id])
+  scheduledFor    DateTime? // null for PRN
+  recordedAt      DateTime  @default(now())
+  status          String // GIVEN | REFUSED | HELD | AWAY | UNAVAILABLE
+  rightsChecked   Boolean   @default(false) // resident, med, dose, route, time confirmed before signing
+  observed        Boolean   @default(false) // staff watched the resident take it (assisted self-administration)
+  prnBefore       Int? // 0-10 symptom rating before a PRN
+  prnAfter        Int? // 0-10 rating at follow-up
+  injectionSite   String?
+  givenAt         String? // for injections given elsewhere, e.g. clinic name
+  late            Boolean   @default(false)
+  reason          String? // refusal/hold reason or PRN reason
+  note            String?
+  vitals          String? // JSON {bpSys,bpDia,pulse,bg,pain,temp,spo2}
+  followUpDueAt   DateTime?
+  followUpResult  String? // EFFECTIVE | PARTIAL | NOT_EFFECTIVE
+  followUpNote    String?
+  followUpAt      DateTime?
+  followUpById    String?
+  followUpBy      User?     @relation("FollowUpBy", fields: [followUpById], references: [id])
+  userId          String
+  user            User      @relation("AdminBy", fields: [userId], references: [id])
   // Corrections: entries are struck out, never deleted.
-  voidedAt       DateTime?
-  voidedById     String?
-  voidedBy       User?     @relation("VoidedBy", fields: [voidedById], references: [id])
-  voidReason     String?
-  reofferAt      DateTime? // refused/asleep/away: when to offer it again
+  voidedAt        DateTime?
+  voidedById      String?
+  voidedBy        User?     @relation("VoidedBy", fields: [voidedById], references: [id])
+  voidReason      String?
+  reofferAt       DateTime? // refused/asleep/away: when to offer it again
   reofferClosedAt DateTime? // set when the re-offer was recorded or dismissed
-  offline        Boolean   @default(false) // documented on a tablet without internet, synced later
+  offline         Boolean   @default(false) // documented on a tablet without internet, synced later
 
   @@index([orderId, scheduledFor])
   @@index([residentId, recordedAt])

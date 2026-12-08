@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { can } from "@/lib/roles";
 import {
   LayoutDashboard, Syringe, Luggage, ClipboardCheck, MessageSquareText, TriangleAlert, ShieldCheck, Package, FileText, FolderCheck,
-  GraduationCap, UserCog, House, ScrollText, UserRound, Printer, Users, ChevronRight, Archive,
+  GraduationCap, UserCog, House, ScrollText, UserRound, Printer, Users, ChevronRight, Archive, CircleHelp,
 } from "lucide-react";
 
 type Item = { href: string; label: string; hint: string; icon: React.ComponentType<{ size?: number; className?: string }> };
@@ -15,6 +15,7 @@ export default async function More() {
     {
       title: "On the floor",
       items: [
+        { href: "/help", label: "How do I…?", hint: "Step by step for every med room job", icon: CircleHelp },
         { href: "/overview", label: "House overview", hint: "Today's numbers at a glance", icon: LayoutDashboard },
         { href: "/injections", label: "Injections", hint: "Long-acting shots and due dates", icon: Syringe },
         { href: "/passes", label: "Home passes", hint: "Send meds out and count them back in", icon: Luggage },

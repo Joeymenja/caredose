@@ -30,6 +30,8 @@ async function main() {
   const dana = await mk("Dana Whitfield, RN", "DW", "dana", "NURSE", [willow.id, paloverde.id, saguaro.id]);
   const jordan = await mk("Jordan Reyes, LPC", "JR", "jordan", "BHP", [willow.id, paloverde.id]);
   const tasha = await mk("Tasha Greene", "TG", "tasha", "BHT", [willow.id]);
+  // Tasha is the house's med coordinator: she keeps the med list up to date.
+  await db.user.update({ where: { id: tasha.id }, data: { canEnterOrders: true } });
   const marcus = await mk("Marcus Bell", "MB", "marcus", "BHT", [willow.id, paloverde.id]);
   const kim = await mk("Kim Nguyen", "KN", "kim", "BHT", [willow.id]);
   const luis = await mk("Luis Ortega", "LO", "luis", "BHT", [paloverde.id]);
@@ -165,7 +167,11 @@ async function main() {
     const appearance = LOOKS[o.drugName as string] ?? "";
     // Demo barcodes (made-up NDCs in the 99999 test range), so "Scan a med card" can be tried.
     const ndc = o.drugName === "Sertraline" ? "99999010001" : o.drugName === "Benztropine" ? "99999010002" : o.drugName === "Lithium carbonate" ? "99999010003" : null;
-    const order = await db.medOrder.create({ data: { ...base, appearance, ndc, ...o, startDate: start < adm ? adm : start } as O });
+    // Everything already on file was checked by a second staff member, except brand-new orders.
+    const isNew = (o.changedAt as Date | undefined) && (o.changedAt as Date) > daysAgo(1) && String(o.changeSummary ?? "").startsWith("New order");
+    const checked = isNew ? {} : { verifiedById: tasha.id, verifiedAt: daysAgo(38) };
+    const rxNumber = `RX${String(700000 + created.length * 137).slice(0, 7)}`;
+    const order = await db.medOrder.create({ data: { ...base, appearance, ndc, rxNumber, ...checked, ...o, startDate: start < adm ? adm : start } as O });
     created.push(order);
     if (order.type !== "INJECTION")
       await db.inventoryEvent.create({ data: { orderId: order.id, type: "RECEIVED", quantity: order.quantityOnHand, balanceAfter: order.quantityOnHand, userId: dana.id, note: "Pharmacy delivery (demo)", createdAt: daysAgo(14) } });

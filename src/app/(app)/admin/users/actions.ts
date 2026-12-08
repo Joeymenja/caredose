@@ -45,15 +45,16 @@ export async function updateUser(_: FormState, form: FormData): Promise<FormStat
     const id = String(form.get("id"));
     const role = z.enum(ROLES).parse(form.get("role"));
     const active = form.get("active") === "on";
+    const canEnterOrders = form.get("canEnterOrders") === "on";
     const password = String(form.get("password") ?? "");
     const homes = form.getAll("homes").map(String);
     if (id === admin.id && (!active || role !== "ADMIN")) return { error: "You can't remove your own admin access" };
     if (password && password.length < 8) return { error: "Password must be at least 8 characters" };
     await db.$transaction(async (tx) => {
-      await tx.user.update({ where: { id }, data: { role, active, ...(password ? { passwordHash: await bcrypt.hash(password, 10), failedLogins: 0, lockedUntil: null } : {}) } });
+      await tx.user.update({ where: { id }, data: { role, active, canEnterOrders, ...(password ? { passwordHash: await bcrypt.hash(password, 10), failedLogins: 0, lockedUntil: null } : {}) } });
       await tx.userHome.deleteMany({ where: { userId: id } });
       for (const homeId of homes) await tx.userHome.create({ data: { userId: id, homeId } });
-      await audit(admin.id, "USER_UPDATED", "User", id, { role, active, passwordReset: !!password, homes }, tx);
+      await audit(admin.id, "USER_UPDATED", "User", id, { role, active, canEnterOrders, passwordReset: !!password, homes }, tx);
     });
     revalidatePath("/admin/users");
     return { message: "Saved" };

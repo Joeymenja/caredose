@@ -81,7 +81,7 @@ export default async function ResidentPass({ params }: { params: Promise<{ resid
             </div>
           </div>
           <div className="no-print flex flex-col gap-2">
-            <Link href={`/residents/${r.id}`} className="btn-secondary btn-sm">Profile &amp; orders</Link>
+            <Link href={`/residents/${r.id}#meds`} className="btn-secondary btn-sm">Meds &amp; profile</Link>
             <Link href={`/reports/mar/${r.id}`} className="btn-secondary btn-sm">MAR</Link>
           </div>
         </div>
@@ -279,6 +279,7 @@ function DrugLine({ o }: { o: Sched["order"] }) {
       {o.highAlert && <Tag tone="amber">High alert</Tag>}
       {o.category === "TREATMENT" && <Tag tone="brand">Treatment</Tag>}
       {o.status === "ON_HOLD" && <StatusBadge status="ON_HOLD" />}
+      {!o.verifiedAt && <Tag tone="clay">New, needs second check</Tag>}
     </div>
   );
 }

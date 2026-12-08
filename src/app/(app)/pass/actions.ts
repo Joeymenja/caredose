@@ -1,12 +1,12 @@
 "use server";
 
+import { canManageOrders } from "@/lib/roles";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { assertUser, assertCanAdminister } from "@/lib/auth";
 import { assertResidentAccess } from "@/lib/homes";
 import { audit } from "@/lib/audit";
-import { can } from "@/lib/roles";
 import { addDays, fmtTime, holdTriggers, isLate, PASS_WINDOW_MIN, prnEligibility, type Vitals } from "@/lib/schedule";
 
 export type ActionResult = { ok: true; message?: string } | { ok: false; error: string };
@@ -202,7 +202,7 @@ export async function voidAdministration(input: { adminId: string; reason: strin
     if (!admin || admin.voidedAt) return { ok: false, error: "Entry not found" };
     await assertResidentAccess(user, admin.residentId);
     const own = admin.userId === user.id && Date.now() - admin.recordedAt.getTime() < 12 * 3600000;
-    if (!own && !can(user.role, "manageOrders")) return { ok: false, error: "Only the person who documented it (within 12 hours) or a nurse can correct it" };
+    if (!own && !canManageOrders(user)) return { ok: false, error: "Only the person who documented it (within 12 hours) or a nurse can correct it" };
 
     await db.$transaction(async (tx) => {
       await tx.administration.update({ where: { id: admin.id }, data: { voidedAt: new Date(), voidedById: user.id, voidReason: reason } });
