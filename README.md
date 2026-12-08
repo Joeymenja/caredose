@@ -21,6 +21,12 @@ An original eMAR (electronic medication administration record) for assisted livi
 - **Roles**: Administrator, Nurse, Med tech, Read only. Checked on the server in every action.
 - **Audit trail** of every sign-in, dose, order change, stock movement and count.
 
+## Try it in your browser (no install)
+
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/Joeymenja/caredose)
+
+Click the button, then **Create codespace**. Setup runs by itself (about 2-3 minutes) and the app opens in a new tab. If it doesn't, open the **Ports** tab and click the globe icon next to port 3000.
+
 ## Run it locally
 
 Needs Node.js 20+.
