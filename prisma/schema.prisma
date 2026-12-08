@@ -31,6 +31,11 @@ model User {
   notes           ShiftNote[]
   auditLogs       AuditLog[]
   ordersCreated   MedOrder[]
+  vitalsTaken     VitalSign[]
+  assessmentsDone Assessment[]
+  adlEntries      AdlEntry[]
+  incidentsFiled  Incident[]       @relation("IncidentBy")
+  incidentsClosed Incident[]       @relation("IncidentClosedBy")
 }
 
 model Resident {
@@ -43,6 +48,8 @@ model Resident {
   room             String
   wing             String
   avatarColor      String    @default("#0f766e")
+  photo            String? // small JPEG data URL, resized in the browser
+  careLevel        Int? // from the latest assessment
   allergies        String    @default("NKDA")
   diagnoses        String    @default("")
   codeStatus       String    @default("Full code")
@@ -60,6 +67,11 @@ model Resident {
   orders          MedOrder[]
   administrations Administration[]
   notes           ShiftNote[]
+  vitals          VitalSign[]
+  assessments     Assessment[]
+  carePlanItems   CarePlanItem[]
+  adlEntries      AdlEntry[]
+  incidents       Incident[]
 }
 
 model MedOrder {
@@ -68,6 +80,7 @@ model MedOrder {
   resident        Resident  @relation(fields: [residentId], references: [id])
   drugName        String
   strength        String
+  category        String    @default("MED") // MED | TREATMENT (TAR: wound care, creams, drops, oxygen...)
   form            String // tablet, capsule, liquid, patch, inhaler, drops, cream, injection
   route           String // PO, SL, topical, inhaled, ophthalmic, SubQ, ...
   doseText        String // "1 tablet", "5 mL"
@@ -197,4 +210,98 @@ model AuditLog {
   createdAt DateTime @default(now())
 
   @@index([createdAt])
+}
+
+model VitalSign {
+  id         String   @id @default(cuid())
+  residentId String
+  resident   Resident @relation(fields: [residentId], references: [id])
+  takenAt    DateTime @default(now())
+  bpSys      Int?
+  bpDia      Int?
+  pulse      Int?
+  temp       Float?
+  resp       Int?
+  spo2       Int?
+  bg         Int?
+  pain       Int?
+  weight     Float?
+  note       String?
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+
+  @@index([residentId, takenAt])
+}
+
+// A scored assessment (admission, quarterly, change of condition). Answers are JSON {domainKey: score}.
+model Assessment {
+  id         String   @id @default(cuid())
+  residentId String
+  resident   Resident @relation(fields: [residentId], references: [id])
+  type       String // ADMISSION | QUARTERLY | CHANGE_OF_CONDITION
+  answers    String
+  notes      String   @default("")
+  totalScore Int
+  careLevel  Int
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+  createdAt  DateTime @default(now())
+}
+
+// One line of the service/care plan, generated from an assessment and editable by a nurse.
+model CarePlanItem {
+  id           String    @id @default(cuid())
+  residentId   String
+  resident     Resident  @relation(fields: [residentId], references: [id])
+  domain       String // BATHING, DRESSING, ...
+  need         String
+  intervention String
+  frequency    String // EVERY_SHIFT | DAILY | WEEKLY | AS_NEEDED
+  shifts       String    @default("day") // comma list of shift keys when charted
+  active       Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  endedAt      DateTime?
+
+  entries AdlEntry[]
+}
+
+model AdlEntry {
+  id         String       @id @default(cuid())
+  itemId     String
+  item       CarePlanItem @relation(fields: [itemId], references: [id])
+  residentId String
+  resident   Resident     @relation(fields: [residentId], references: [id])
+  shiftDate  DateTime // start of the shift's day
+  shift      String // day | evening | night
+  status     String // DONE | REFUSED | NOT_NEEDED | AWAY
+  assist     String? // INDEPENDENT | SETUP | ONE_ASSIST | TWO_ASSIST | TOTAL
+  note       String?
+  userId     String
+  user       User         @relation(fields: [userId], references: [id])
+  createdAt  DateTime     @default(now())
+
+  @@index([residentId, shiftDate])
+}
+
+model Incident {
+  id                String    @id @default(cuid())
+  residentId        String
+  resident          Resident  @relation(fields: [residentId], references: [id])
+  type              String // FALL | ELOPEMENT | MED_ERROR | INJURY | BEHAVIOR | SKIN | OTHER
+  occurredAt        DateTime
+  location          String
+  description       String
+  injury            String    @default("None observed")
+  actionsTaken      String
+  witnessed         Boolean   @default(false)
+  physicianNotified DateTime?
+  familyNotified    DateTime?
+  followUp          String    @default("")
+  status            String    @default("OPEN") // OPEN | CLOSED
+  closedAt          DateTime?
+  closedById        String?
+  closedBy          User?     @relation("IncidentClosedBy", fields: [closedById], references: [id])
+  userId            String
+  user              User      @relation("IncidentBy", fields: [userId], references: [id])
+  createdAt         DateTime  @default(now())
 }

@@ -6,6 +6,8 @@ import { can } from "@/lib/roles";
 import { Avatar, PageHeader, StatusBadge, Tag, Empty, residentName } from "@/components/ui";
 import { ActionForm } from "@/components/action-form";
 import { setResidentStatus } from "../actions";
+import { PhotoUpload } from "@/components/photo-upload";
+import { careLevelLabel } from "@/lib/assessment";
 import { addDays, age, fmtDate, fmtDateTime, fmtTime, vitalsSummary } from "@/lib/schedule";
 
 export default async function ResidentPage({ params }: { params: Promise<{ id: string }> }) {
@@ -31,15 +33,22 @@ export default async function ResidentPage({ params }: { params: Promise<{ id: s
   return (
     <>
       <div className="mb-6 flex flex-wrap items-center gap-4">
-        <Avatar first={r.firstName} last={r.lastName} color={r.avatarColor} size={64} />
+        <div className="flex flex-col items-center gap-1">
+          <Avatar photo={r.photo} first={r.firstName} last={r.lastName} color={r.avatarColor} size={80} />
+          {manage && r.status !== "DISCHARGED" && <PhotoUpload residentId={r.id} hasPhoto={!!r.photo} />}
+        </div>
         <div className="flex-1">
           <h1 className="text-2xl font-bold">{residentName(r)}</h1>
           <div className="text-sm text-slate-600">Room {r.room} · {r.wing} · {age(r.dob)} yrs · admitted {fmtDate(r.admittedAt)}</div>
-          <div className="mt-1 flex gap-2"><StatusBadge status={r.status} label={r.status === "AWAY" ? `Away: ${r.awayReason}` : undefined} /></div>
+          <div className="mt-1 flex gap-2"><StatusBadge status={r.status} label={r.status === "AWAY" ? `Away: ${r.awayReason}` : undefined} /><Tag tone="brand">{careLevelLabel(r.careLevel)}</Tag></div>
         </div>
         <div className="no-print flex flex-wrap gap-2">
           {r.status !== "DISCHARGED" && <Link href={`/pass/${r.id}`} className="btn-primary">Pass meds</Link>}
           <Link href={`/reports/mar/${r.id}?month=${month}`} className="btn-secondary">Monthly MAR</Link>
+          <Link href={`/reports/mar/${r.id}?month=${month}&tar=1`} className="btn-secondary">TAR</Link>
+          <Link href={`/residents/${r.id}/vitals`} className="btn-secondary">Vitals</Link>
+          <Link href={`/residents/${r.id}/care-plan`} className="btn-secondary">Care plan</Link>
+          <Link href={`/incidents/new?resident=${r.id}`} className="btn-secondary">Report incident</Link>
           {manage && <Link href={`/residents/${r.id}/edit`} className="btn-secondary">Edit</Link>}
         </div>
       </div>
@@ -132,6 +141,7 @@ function OrderTable({ list, residentId }: { list: Awaited<ReturnType<typeof db.m
               <td className="td">
                 <Link href={`/residents/${residentId}/orders/${o.id}`} className="font-semibold text-brand-900 hover:underline">{o.drugName} {o.strength}</Link>
                 {o.controlled && <> <Tag tone="violet">C-{o.schedule}</Tag></>}
+                {o.category === "TREATMENT" && <> <Tag tone="brand">TAR</Tag></>}
               </td>
               <td className="td">{o.doseText} · {o.route}</td>
               <td className="td">{o.type === "PRN" ? <Tag>PRN</Tag> : o.times.split(",").map((t) => <span key={t} className="mr-1 inline-block rounded bg-slate-100 px-1.5 text-xs">{t}</span>)}<div className="text-xs text-slate-500">{o.frequencyText}</div></td>

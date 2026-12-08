@@ -22,7 +22,7 @@ export default async function ResidentPass({ params }: { params: Promise<{ resid
 
       {/* Identity banner: confirm the right person before every pass */}
       <div className="card mt-3 flex flex-wrap items-center gap-4 p-4">
-        <Avatar first={r.firstName} last={r.lastName} color={r.avatarColor} size={72} />
+        <Avatar photo={r.photo} first={r.firstName} last={r.lastName} color={r.avatarColor} size={72} />
         <div className="min-w-0 flex-1">
           <h1 className="text-2xl font-bold">{residentName(r)}</h1>
           <div className="text-sm text-slate-600">
@@ -64,6 +64,7 @@ export default async function ResidentPass({ params }: { params: Promise<{ resid
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-bold">{o.drugName} {o.strength}</span>
                     {o.controlled && <Tag tone="violet">C-{o.schedule}</Tag>}
+                    {o.category === "TREATMENT" && <Tag tone="brand">Treatment</Tag>}
                     <StatusBadge status={state} />
                   </div>
                   <div className="text-sm text-slate-600">

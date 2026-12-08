@@ -21,6 +21,16 @@ An original eMAR (electronic medication administration record) for assisted livi
 - **Roles**: Administrator, Nurse, Med tech, Read only. Checked on the server in every action.
 - **Audit trail** of every sign-in, dose, order change, stock movement and count.
 
+### Care and charting (phase 2)
+
+- **Resident photos** (taken or uploaded, resized in the browser) shown on every pass and charting screen
+- **Treatments (TAR)**: wound care, stockings, eye drops and so on, documented on the pass like meds, with their own printable TAR
+- **Vitals and weight log** with trend lines; vitals taken at med pass flow into it automatically
+- **Care needs assessments** (12 scored domains) that set a care level 1-5 and build the care plan; quarterly review reminders
+- **Care plan** lines with interventions, frequency and shifts, editable by nurses
+- **ADL charting** per shift from the care plan, with assist level and refusals
+- **Incident reports** (falls, elopement, med errors, skin and more) with physician/family notification, follow-up notes and nurse sign-off; repeat-fall flag
+
 ## Try it in your browser (no install)
 
 [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/Joeymenja/caredose)
@@ -55,9 +65,9 @@ Key files:
 - `src/app/(app)/inventory/actions.ts`: stock, waste and shift counts
 - `src/lib/roles.ts`: who can do what
 
-## Next up (V2)
+## Next up
 
-Resident photos, barcode scanning of med packs, treatments (TAR), second-nurse order verification, drug database lookup with allergy/interaction warnings, offline mode, care plans and ADL charting, incident reports, multi-facility.
+Family and provider portals, secure messaging, e-consents, document storage, activities calendar, then billing and operations (invoices, charge capture, personal funds, scheduling, CRM, work orders). Also: barcode scanning, second-nurse order verification, drug database lookup with allergy/interaction warnings, offline mode, multi-facility.
 
 ## Before real use (HIPAA)
 

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { MedOrder } from "@prisma/client";
 
-const FORMS = ["tablet", "capsule", "liquid", "patch", "inhaler", "drops", "cream", "injection", "suppository", "powder"];
+const FORMS = ["tablet", "dressing", "stockings", "oxygen", "capsule", "liquid", "patch", "inhaler", "drops", "cream", "injection", "suppository", "powder"];
 const ROUTES = ["PO", "SL", "topical", "inhaled", "ophthalmic", "otic", "nasal", "SubQ", "IM", "transdermal", "rectal", "G-tube"];
 const PRESETS: [string, string, string][] = [
   ["Once daily (AM)", "08:00", "Once daily"],
@@ -28,8 +28,9 @@ export function OrderFields({ residentId, o, replace }: { residentId: string; o?
       {replace && o && <input type="hidden" name="replaceId" value={o.id} />}
 
       <fieldset className="grid gap-4 sm:grid-cols-3">
-        <legend className="mb-2 text-sm font-bold">Medication</legend>
-        <I label="Drug name" name="drugName" d={o?.drugName} required wide />
+        <legend className="mb-2 text-sm font-bold">Medication or treatment</legend>
+        <Sel label="Record on" name="category" options={["MED", "TREATMENT"]} labels={{ MED: "MAR (medication)", TREATMENT: "TAR (treatment)" }} d={o?.category ?? "MED"} />
+        <I label="Drug / treatment name" name="drugName" d={o?.drugName} required wide />
         <I label="Strength" name="strength" d={o?.strength} required placeholder="e.g. 10 mg" />
         <Sel label="Form" name="form" options={FORMS} d={o?.form ?? "tablet"} />
         <Sel label="Route" name="route" options={ROUTES} d={o?.route ?? "PO"} />
@@ -126,12 +127,12 @@ function I({ label, name, d, type = "text", required, placeholder, step, wide, w
   );
 }
 
-function Sel({ label, name, options, d }: { label: string; name: string; options: string[]; d: string }) {
+function Sel({ label, name, options, d, labels }: { label: string; name: string; options: string[]; d: string; labels?: Record<string, string> }) {
   return (
     <div>
       <label className="label">{label}</label>
       <select name={name} defaultValue={d} className="input">
-        {options.map((x) => <option key={x}>{x}</option>)}
+        {options.map((x) => <option key={x} value={x}>{labels?.[x] ?? x}</option>)}
       </select>
     </div>
   );

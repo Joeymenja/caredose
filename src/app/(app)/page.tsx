@@ -41,7 +41,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               {board.followUps.map((f) => (
                 <li key={f.id}>
                   <Link href={`/pass/${f.residentId}`} className="flex items-center gap-3 py-2 hover:bg-slate-50">
-                    <Avatar first={f.resident.firstName} last={f.resident.lastName} color={f.resident.avatarColor} size={36} />
+                    <Avatar photo={f.resident.photo} first={f.resident.firstName} last={f.resident.lastName} color={f.resident.avatarColor} size={36} />
                     <div className="flex-1 text-sm">
                       <div className="font-semibold">{residentName(f.resident)}</div>
                       <div className="text-slate-500">PRN follow-up for {f.order.drugName}, due {fmtTime(f.followUpDueAt!)}</div>
@@ -53,7 +53,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               {attention.map((r) => (
                 <li key={r.resident.id}>
                   <Link href={`/pass/${r.resident.id}`} className="flex items-center gap-3 py-2 hover:bg-slate-50">
-                    <Avatar first={r.resident.firstName} last={r.resident.lastName} color={r.resident.avatarColor} size={36} />
+                    <Avatar photo={r.resident.photo} first={r.resident.firstName} last={r.resident.lastName} color={r.resident.avatarColor} size={36} />
                     <div className="flex-1 text-sm">
                       <div className="font-semibold">{residentName(r.resident)}</div>
                       <div className="text-slate-500">Room {r.resident.room} · {r.resident.wing}</div>

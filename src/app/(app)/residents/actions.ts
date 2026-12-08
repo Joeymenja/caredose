@@ -92,7 +92,8 @@ export async function setResidentStatus(_: FormState, form: FormData): Promise<F
 
 const OrderSchema = z
   .object({
-    drugName: str(120).min(1, "Drug name is required"),
+    category: z.enum(["MED", "TREATMENT"]).default("MED"),
+    drugName: str(120).min(1, "Drug or treatment name is required"),
     strength: str(60).min(1, "Strength is required"),
     form: str(30),
     route: str(30),
@@ -193,6 +194,43 @@ export async function setOrderStatus(_: FormState, form: FormData): Promise<Form
     await audit(user.id, `ORDER_${status}`, "MedOrder", id, { reason, from: order.status });
     revalidatePath("/", "layout");
     return { message: "Order updated" };
+  } catch (e) {
+    return { error: errMsg(e) };
+  }
+}
+
+export async function setResidentPhoto(id: string, dataUrl: string | null): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const user = await assertUser("manageResidents");
+    if (dataUrl && (!dataUrl.startsWith("data:image/jpeg;base64,") || dataUrl.length > 200_000))
+      return { ok: false, error: "That image couldn't be used. Try a different photo." };
+    await db.resident.update({ where: { id }, data: { photo: dataUrl } });
+    await audit(user.id, dataUrl ? "RESIDENT_PHOTO_SET" : "RESIDENT_PHOTO_REMOVED", "Resident", id);
+    revalidatePath("/", "layout");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: errMsg(e) };
+  }
+}
+
+const int = z.preprocess((v) => (v === "" || v == null ? undefined : Number(v)), z.number().int().nonnegative().optional());
+const dec = z.preprocess((v) => (v === "" || v == null ? undefined : Number(v)), z.number().nonnegative().optional());
+
+export async function recordVitals(_: FormState, form: FormData): Promise<FormState> {
+  try {
+    const user = await assertUser("administer");
+    const residentId = String(form.get("residentId"));
+    const v = z
+      .object({ bpSys: int, bpDia: int, pulse: int, temp: dec, resp: int, spo2: int, bg: int, pain: int, weight: dec, note: z.string().trim().max(500).optional() })
+      .parse(Object.fromEntries(form));
+    const { note, ...nums } = v;
+    if (Object.values(nums).every((x) => x === undefined)) return { error: "Enter at least one measurement" };
+    if ((v.bpSys == null) !== (v.bpDia == null)) return { error: "Enter both numbers for blood pressure" };
+    if (v.pain != null && v.pain > 10) return { error: "Pain is scored 0 to 10" };
+    const row = await db.vitalSign.create({ data: { ...nums, note: note || null, residentId, userId: user.id } });
+    await audit(user.id, "VITALS_RECORDED", "VitalSign", row.id, v);
+    revalidatePath(`/residents/${residentId}/vitals`);
+    return { message: "Vitals saved" };
   } catch (e) {
     return { error: errMsg(e) };
   }

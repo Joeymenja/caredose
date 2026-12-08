@@ -7,10 +7,11 @@ import { PrintButton } from "@/components/print-button";
 import { MAR_CODES, PASS_WINDOW_MIN, atTime, hhmmLabel, parseTimes } from "@/lib/schedule";
 
 /** Classic paper-style monthly MAR: one row per order and time, one column per day. */
-export default async function MarPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ month?: string }> }) {
+export default async function MarPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ month?: string; tar?: string }> }) {
   await requireUser();
   const { id } = await params;
-  const { month: m } = await searchParams;
+  const { month: m, tar } = await searchParams;
+  const category = tar ? "TREATMENT" : "MED";
   const now = new Date();
   const [y, mo] = (m && /^\d{4}-\d{2}$/.test(m) ? m : `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`).split("-").map(Number);
   const first = new Date(y, mo - 1, 1);
@@ -20,7 +21,7 @@ export default async function MarPage({ params, searchParams }: { params: Promis
   const r = await db.resident.findUnique({ where: { id } });
   if (!r) notFound();
   const orders = await db.medOrder.findMany({
-    where: { residentId: id, startDate: { lt: next }, OR: [{ endDate: null }, { endDate: { gte: first } }] },
+    where: { residentId: id, category, startDate: { lt: next }, OR: [{ endDate: null }, { endDate: { gte: first } }] },
     orderBy: [{ type: "desc" }, { drugName: "asc" }, { startDate: "asc" }],
   });
   const admins = await db.administration.findMany({
@@ -53,14 +54,15 @@ export default async function MarPage({ params, searchParams }: { params: Promis
       <div className="no-print mb-4 flex flex-wrap items-center gap-2 text-sm">
         <Link href={`/residents/${id}`} className="font-semibold text-brand-700">← {residentName(r)}</Link>
         <span className="flex-1" />
-        <Link href={`?month=${fmtM(prevMonth)}`} className="btn-secondary btn-sm">← Prev</Link>
-        <Link href={`?month=${fmtM(nextMonth)}`} className="btn-secondary btn-sm">Next →</Link>
+        <Link href={`?month=${fmtM(first)}${tar ? "" : "&tar=1"}`} className="btn-secondary btn-sm">{tar ? "Show MAR" : "Show TAR"}</Link>
+        <Link href={`?month=${fmtM(prevMonth)}${tar ? "&tar=1" : ""}`} className="btn-secondary btn-sm">← Prev</Link>
+        <Link href={`?month=${fmtM(nextMonth)}${tar ? "&tar=1" : ""}`} className="btn-secondary btn-sm">Next →</Link>
         <PrintButton />
       </div>
 
       <div className="mb-3 flex flex-wrap justify-between gap-4 border-b-2 border-slate-800 pb-2">
         <div>
-          <div className="text-lg font-bold">Medication Administration Record</div>
+          <div className="text-lg font-bold">{tar ? "Treatment Administration Record" : "Medication Administration Record"}</div>
           <div className="text-sm">{first.toLocaleDateString("en-US", { month: "long", year: "numeric" })}</div>
         </div>
         <div className="grid grid-cols-2 gap-x-6 text-xs">
@@ -77,7 +79,7 @@ export default async function MarPage({ params, searchParams }: { params: Promis
         <table className="w-full border-collapse">
           <thead>
             <tr>
-              <th className="w-56 border border-slate-400 bg-slate-100 p-1 text-left">Medication / directions</th>
+              <th className="w-56 border border-slate-400 bg-slate-100 p-1 text-left">{tar ? "Treatment / directions" : "Medication / directions"}</th>
               <th className="w-14 border border-slate-400 bg-slate-100 p-1">Time</th>
               {days.map((d) => <th key={d.getDate()} className={`w-6 border border-slate-400 p-0.5 ${d.toDateString() === now.toDateString() ? "bg-brand-100" : "bg-slate-100"}`}>{d.getDate()}</th>)}
             </tr>

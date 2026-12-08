@@ -5,16 +5,20 @@ import { Logo } from "@/components/logo";
 import { logout } from "@/app/login/actions";
 import { getPassBoard } from "@/lib/queries";
 import { currentShift } from "@/lib/schedule";
+import { db } from "@/lib/db";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
   const board = await getPassBoard();
+  const openIncidents = await db.incident.count({ where: { status: "OPEN" } });
   const urgent = board.totals.due + board.totals.late + board.totals.followUps;
 
   const items: NavItem[] = [
     { href: "/", label: "Dashboard" },
     { href: "/pass", label: "Med pass", badge: urgent },
+    { href: "/charting", label: "Care charting" },
     { href: "/residents", label: "Residents" },
+    { href: "/incidents", label: "Incidents", badge: openIncidents },
     { href: "/controlled", label: "Controlled meds" },
     { href: "/inventory", label: "Refills & stock", badge: board.totals.lowStock },
     { href: "/reports", label: "Reports" },

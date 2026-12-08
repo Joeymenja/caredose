@@ -42,7 +42,7 @@ export default async function Residents({ searchParams }: { searchParams: Promis
               <tr key={r.id} className="hover:bg-slate-50">
                 <td className="td">
                   <Link href={`/residents/${r.id}`} className="flex items-center gap-3 font-semibold text-brand-900 hover:underline">
-                    <Avatar first={r.firstName} last={r.lastName} color={r.avatarColor} size={32} />
+                    <Avatar photo={r.photo} first={r.firstName} last={r.lastName} color={r.avatarColor} size={32} />
                     {residentName(r)}
                   </Link>
                 </td>

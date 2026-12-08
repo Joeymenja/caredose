@@ -47,8 +47,11 @@ export function Tag({ children, tone = "slate" }: { children: React.ReactNode; t
   return <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide ${tones[tone]}`}>{children}</span>;
 }
 
-/** Residents are identified by a colored initials badge (photo upload is a V2 item). */
-export function Avatar({ first, last, color, size = 48 }: { first: string; last: string; color: string; size?: number }) {
+/** Resident photo for identification at med pass, or a colored initials badge if none. */
+export function Avatar({ first, last, color, photo, size = 48 }: { first: string; last: string; color: string; photo?: string | null; size?: number }) {
+  if (photo)
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={photo} alt={`${first} ${last}`} width={size} height={size} className="shrink-0 rounded-full object-cover ring-2 ring-white" style={{ width: size, height: size }} />;
   return (
     <div
       className="flex shrink-0 items-center justify-center rounded-full font-bold text-white"

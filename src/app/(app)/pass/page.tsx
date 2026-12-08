@@ -32,7 +32,7 @@ export default async function PassList({ searchParams }: { searchParams: Promise
               href={`/pass/${r.id}`}
               className={`card flex items-center gap-3 p-4 transition hover:border-brand-500 ${late ? "border-l-4 border-l-rose-500" : due ? "border-l-4 border-l-amber-400" : ""}`}
             >
-              <Avatar first={r.firstName} last={r.lastName} color={r.avatarColor} size={52} />
+              <Avatar photo={r.photo} first={r.firstName} last={r.lastName} color={r.avatarColor} size={52} />
               <div className="min-w-0 flex-1">
                 <div className="truncate font-bold">{residentName(r)}</div>
                 <div className="text-xs text-slate-500">Room {r.room} · {r.wing}</div>

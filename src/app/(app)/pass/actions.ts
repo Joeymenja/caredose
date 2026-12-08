@@ -97,6 +97,15 @@ export async function recordAdministration(input: z.input<typeof RecordSchema>):
           userId: user.id,
         },
       });
+      if (Object.keys(vitals).length) {
+        // Vitals taken at med pass also go into the resident's vitals log for trends.
+        await tx.vitalSign.create({
+          data: {
+            residentId: order.residentId, userId: user.id, note: `At med pass (${order.drugName})`,
+            bpSys: vitals.bpSys, bpDia: vitals.bpDia, pulse: vitals.pulse, bg: vitals.bg, pain: vitals.pain, temp: vitals.temp, spo2: vitals.spo2,
+          },
+        });
+      }
       if (data.status === "GIVEN" && order.doseUnits > 0) {
         const balance = order.quantityOnHand - order.doseUnits;
         await tx.medOrder.update({ where: { id: order.id }, data: { quantityOnHand: balance } });

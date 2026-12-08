@@ -188,3 +188,11 @@ export function holdTriggers(
     hits.push(`Blood sugar ${v.bg} is below ${order.holdBgBelow}`);
   return hits;
 }
+
+/** The current shift and the calendar day it started on (night shift after midnight belongs to the previous day). */
+export function currentShiftWindow(now = new Date()) {
+  const shift = currentShift(now);
+  let day = startOfDay(now);
+  if (shift.key === "night" && now.getHours() < shift.end) day = addDays(day, -1);
+  return { shift: shift.key as string, label: shift.label, shiftDate: day };
+}
